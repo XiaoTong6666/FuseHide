@@ -100,8 +100,10 @@ int InstallNativeHookInternal(void* target, void* replacement, void** backup, vo
         // original trampoline instead of failing every strict inline hook.
         // Keep backup validation enabled. PAC support is not a reason to
         // publish unverified originals from unrelated BTI/branch targets.
-        DOBBY_HOOK_REQUIRE_CONCURRENT_SAFE | DOBBY_HOOK_VALIDATE_BACKUP |
-            DOBBY_HOOK_PRESERVE_LANDING_PAD | DOBBY_HOOK_EXPERIMENTAL_PAC_SP,
+        // REQUIRE_NEAR enforces a single aligned instruction. Prefer SYNC_CORE,
+        // but allow cache maintenance alone on kernels without the command.
+        DOBBY_HOOK_VALIDATE_BACKUP | DOBBY_HOOK_PRESERVE_LANDING_PAD |
+            DOBBY_HOOK_EXPERIMENTAL_PAC_SP,
 #elif defined(__x86_64__)
         // Validate the original trampoline even for an early loader event.
         // A successful dlopen is not a lease: constructors have run and the
@@ -136,6 +138,11 @@ int InstallNativeHookInternal(void* target, void* replacement, void** backup, vo
         return result.handle ? kNativeHookRecoveryRequired : kNativeHookFailedNeverPublished;
     }
 
+#if defined(__aarch64__) && defined(__ANDROID__)
+    if (result.sync_mode == DOBBY_SYNC_CACHE_ONLY)
+        __android_log_print(ANDROID_LOG_WARN, "FuseHide",
+                            "native hook target=%p uses cache-only synchronization", target);
+#endif
     const auto ticket = result.handle;
     if (!ticket || !result.original) {
         auto aborted = EmptyResult();
