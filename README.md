@@ -1,16 +1,20 @@
-# FuseHide 1.224
+# FuseHide 1.225
 
-- **Version:** `1.224`
-- **VersionCode:** `224`
-- **Commit:** [`f5141f6`](https://github.com/XiaoTong6666/FuseHide/commit/f5141f66c302fd098394a43456d7e40e0d5736a4)
-- **Build time:** `5m 44s`
-- **SHA256:** `81fdb077964277e5717e47bea89b65ad10a46badbbcd9d05c76bbd9c0451933c`
+- **Version:** `1.225`
+- **VersionCode:** `225`
+- **Commit:** [`d458642`](https://github.com/XiaoTong6666/FuseHide/commit/d458642ea7c7ca7088e14397dc086856471e109b)
+- **Build time:** `5m 12s`
+- **SHA256:** `6a63e7c0a4d8f48285d3f60e73efe8e66e97af3a50bdee35083ea63fcb42f71f`
 
 ## Message
 
 ```text
-refactor(runtime): share injected Java runtime, Meow
+refactor(runtime): serialize config reloads and guard initialization, Meow
 
-抽取 MediaProviderRuntime 和 ConfigReloadHelper，统一 LSPosed 与 Zygisk 的广播、配置加载和重试逻辑，保留宿主入口及 JNI ABI。
+统一 Java Runtime 的启动与广播注册生命周期，限制重复初始化，跟踪注册所有权并在失败时回滚。
+
+通过单工作线程和请求代际串行处理配置更新，合并等待中的请求，拒绝过期回调，保留配置快照、解锁重试及实际生效确认语义。
+
+补充 Application 获取兜底与广播请求清理，保持 JNI ABI 和 Native FUSE 策略不变。
 
 ```
