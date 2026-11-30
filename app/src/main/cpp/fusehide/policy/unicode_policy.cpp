@@ -34,10 +34,10 @@ void UnicodePolicy::LogSuspiciousDirectPath(const char* hookName, std::string_vi
         !ShouldLogLimited(gSuspiciousDirectLogCount, 16)) {
         return;
     }
-    __android_log_print(5, kLogTag,
-                        "%s direct path still contains interesting zero-width bytes, "
-                        "NeedsSanitization returned false path=%s unicode=12.1.0",
-                        hookName, DebugPreview(path).c_str());
+    FH_LOG(5, "Policy",
+           "%s direct path still contains interesting zero-width bytes, "
+           "NeedsSanitization returned false path=%s unicode=12.1.0",
+           hookName, DebugPreview(path).c_str());
 }
 
 // Keep this table aligned with the Unicode 12.1 data used by the Android kernel casefold path.
@@ -78,7 +78,7 @@ std::string UnicodePolicy::EscapeForLog(const uint8_t* data, size_t length) {
 // and escapes the ENTIRE input string, not just the invalid range.
 void UnicodePolicy::LogInvalidUtf8(const uint8_t* data, size_t dataLen, size_t begin, size_t end) {
     const std::string escaped = EscapeForLog(data, dataLen);
-    __android_log_print(5, kLogTag, "invalid char at %zu-%zu : %s", begin, end, escaped.c_str());
+    FH_LOG(5, "Policy", "invalid char at %zu-%zu : %s", begin, end, escaped.c_str());
 }
 
 // Inline UTF-8 decoder that mirrors the hand-rolled logic seen in the device binary.

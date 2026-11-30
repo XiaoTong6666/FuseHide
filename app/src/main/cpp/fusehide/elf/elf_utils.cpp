@@ -216,15 +216,15 @@ std::optional<ModuleInfo> FindTargetModule() {
 std::optional<MappedFile> MapReadOnlyFile(const std::string& path, size_t fileOffset) {
     const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
-        __android_log_print(6, kLogTag, "failed with %d %s: elf_parser: open %s", errno,
-                            strerror(errno), path.c_str());
+        FH_LOG(6, "ELF", "failed with %d %s: elf_parser: open %s", errno, strerror(errno),
+               path.c_str());
         return std::nullopt;
     }
 
     struct stat st{};
     if (fstat(fd, &st) != 0) {
-        __android_log_print(6, kLogTag, "failed with %d %s: elf_parser: stat %s", errno,
-                            strerror(errno), path.c_str());
+        FH_LOG(6, "ELF", "failed with %d %s: elf_parser: stat %s", errno, strerror(errno),
+               path.c_str());
         close(fd);
         return std::nullopt;
     }
@@ -237,14 +237,14 @@ std::optional<MappedFile> MapReadOnlyFile(const std::string& path, size_t fileOf
         if (bytesRead == SELFMAG && std::memcmp(elfMagic, ELFMAG, SELFMAG) == 0) {
             effectiveOffset = fileOffset;
         } else {
-            __android_log_print(4, kLogTag, "elf_parser: offset %zu in %s is not an ELF header",
-                                fileOffset, path.c_str());
+            FH_LOG(4, "ELF", "elf_parser: offset %zu in %s is not an ELF header", fileOffset,
+                   path.c_str());
             close(fd);
             return std::nullopt;
         }
     } else if (fileOffset != 0) {
-        __android_log_print(4, kLogTag, "elf_parser: offset %zu is outside %s size %zu", fileOffset,
-                            path.c_str(), static_cast<size_t>(st.st_size));
+        FH_LOG(4, "ELF", "elf_parser: offset %zu is outside %s size %zu", fileOffset, path.c_str(),
+               static_cast<size_t>(st.st_size));
         close(fd);
         return std::nullopt;
     }
@@ -257,8 +257,8 @@ std::optional<MappedFile> MapReadOnlyFile(const std::string& path, size_t fileOf
         mmap(nullptr, mapSize, PROT_READ, MAP_PRIVATE, fd, static_cast<off_t>(mapOffset));
     close(fd);
     if (address == MAP_FAILED) {
-        __android_log_print(6, kLogTag, "failed with %d %s: elf_parser: mmap %s", errno,
-                            strerror(errno), path.c_str());
+        FH_LOG(6, "ELF", "failed with %d %s: elf_parser: mmap %s", errno, strerror(errno),
+               path.c_str());
         return std::nullopt;
     }
 
@@ -318,7 +318,7 @@ std::optional<MappedFile> MapEmbeddedStoredElf(const std::string& modulePath) {
         }
     }
     if (eocdOffset == std::string::npos) {
-        __android_log_print(5, kLogTag, "embedded apk missing EOCD: %s", apkPath.c_str());
+        FH_LOG(5, "ELF", "embedded apk missing EOCD: %s", apkPath.c_str());
         return std::nullopt;
     }
 
@@ -343,14 +343,13 @@ std::optional<MappedFile> MapEmbeddedStoredElf(const std::string& modulePath) {
         const char* name = reinterpret_cast<const char*>(bytes + cursor + 46);
         if (entryPath == std::string_view(name, nameLen)) {
             if (method != 0) {
-                __android_log_print(5, kLogTag, "embedded entry compressed method=%u path=%s",
-                                    method, entryPath.c_str());
+                FH_LOG(5, "ELF", "embedded entry compressed method=%u path=%s", method,
+                       entryPath.c_str());
                 return std::nullopt;
             }
             if (localHeaderOffset + 30 > size ||
                 ReadLe32(bytes + localHeaderOffset) != 0x04034b50U) {
-                __android_log_print(5, kLogTag, "embedded entry bad local header path=%s",
-                                    entryPath.c_str());
+                FH_LOG(5, "ELF", "embedded entry bad local header path=%s", entryPath.c_str());
                 return std::nullopt;
             }
             const uint16_t localNameLen = ReadLe16(bytes + localHeaderOffset + 26);
@@ -363,15 +362,15 @@ std::optional<MappedFile> MapEmbeddedStoredElf(const std::string& modulePath) {
             MappedFile embedded = std::move(*apk);
             embedded.data = bytes + dataOffset;
             embedded.size = uncompressedSize;
-            __android_log_print(4, kLogTag, "mapped embedded elf entry=%s size=%u",
-                                entryPath.c_str(), uncompressedSize);
+            FH_LOG(4, "ELF", "mapped embedded elf entry=%s size=%u", entryPath.c_str(),
+                   uncompressedSize);
             return embedded;
         }
 
         cursor += 46 + nameLen + extraLen + commentLen;
     }
 
-    __android_log_print(5, kLogTag, "embedded entry not found: %s", entryPath.c_str());
+    FH_LOG(5, "ELF", "embedded entry not found: %s", entryPath.c_str());
     return std::nullopt;
 }
 
@@ -449,7 +448,7 @@ std::optional<MappedFile> DecompressGnuDebugdata(const std::byte* compressed, si
     std::unique_ptr<xz_dec, DecoderDeleter> decoder(
         xz_dec_init(XZ_DYNALLOC, kMaxGnuDebugdataDictBytes));
     if (decoder == nullptr) {
-        __android_log_print(5, kLogTag, "gnu_debugdata xz_dec_init failed");
+        FH_LOG(5, "ELF", "gnu_debugdata xz_dec_init failed");
         return std::nullopt;
     }
 
@@ -464,8 +463,7 @@ std::optional<MappedFile> DecompressGnuDebugdata(const std::byte* compressed, si
         const enum xz_ret ret = xz_dec_run(decoder.get(), &buffer);
         if (ret == XZ_STREAM_END) {
             output.resize(buffer.out_pos);
-            __android_log_print(4, kLogTag, "decompressed .gnu_debugdata in=%zu out=%zu", size,
-                                output.size());
+            FH_LOG(4, "ELF", "decompressed .gnu_debugdata in=%zu out=%zu", size, output.size());
             return MakeOwnedFile(std::move(output));
         }
         if (ret == XZ_UNSUPPORTED_CHECK) {
@@ -474,8 +472,8 @@ std::optional<MappedFile> DecompressGnuDebugdata(const std::byte* compressed, si
         if (ret == XZ_OK) {
             if (buffer.out_pos == buffer.out_size) {
                 if (output.size() >= kMaxGnuDebugdataOutputBytes) {
-                    __android_log_print(5, kLogTag, "gnu_debugdata output too large >= %u",
-                                        kMaxGnuDebugdataOutputBytes);
+                    FH_LOG(5, "ELF", "gnu_debugdata output too large >= %u",
+                           kMaxGnuDebugdataOutputBytes);
                     return std::nullopt;
                 }
                 const size_t oldOutPos = buffer.out_pos;
@@ -489,9 +487,8 @@ std::optional<MappedFile> DecompressGnuDebugdata(const std::byte* compressed, si
             continue;
         }
 
-        __android_log_print(
-            5, kLogTag, "gnu_debugdata decompress failed ret=%s in_pos=%zu/%zu out_pos=%zu/%zu",
-            XzRetName(ret), buffer.in_pos, buffer.in_size, buffer.out_pos, buffer.out_size);
+        FH_LOG(5, "ELF", "gnu_debugdata decompress failed ret=%s in_pos=%zu/%zu out_pos=%zu/%zu",
+               XzRetName(ret), buffer.in_pos, buffer.in_size, buffer.out_pos, buffer.out_size);
         return std::nullopt;
     }
 }
@@ -571,11 +568,11 @@ std::optional<uintptr_t> FindSymbolOffsetImpl(const MappedFile& file, std::strin
     }
 
     const std::string symbolNameString(symbolName);
-    __android_log_print(4, kLogTag, "searching .gnu_debugdata for %s", symbolNameString.c_str());
+    FH_LOG(4, "ELF", "searching .gnu_debugdata for %s", symbolNameString.c_str());
     auto offset = FindSymbolOffsetImpl(*decompressed, symbolName, depth + 1);
     if (offset.has_value()) {
-        __android_log_print(4, kLogTag, "resolved from .gnu_debugdata %s value=%p",
-                            symbolNameString.c_str(), reinterpret_cast<void*>(*offset));
+        FH_LOG(4, "ELF", "resolved from .gnu_debugdata %s value=%p", symbolNameString.c_str(),
+               reinterpret_cast<void*>(*offset));
     }
     return offset;
 }
@@ -659,10 +656,9 @@ std::optional<SymbolMatch> FindLargestSymbolContaining(const MappedFile& file,
                                            }
                                            return lhs.value > rhs.value;
                                        });
-    __android_log_print(4, kLogTag,
-                        "resolved by contains needle=%s candidates=%zu picked=%s value=%p size=%zu",
-                        std::string(needle).c_str(), matches.size(), best->name.c_str(),
-                        reinterpret_cast<void*>(best->value), best->size);
+    FH_LOG(4, "ELF", "resolved by contains needle=%s candidates=%zu picked=%s value=%p size=%zu",
+           std::string(needle).c_str(), matches.size(), best->name.c_str(),
+           reinterpret_cast<void*>(best->value), best->size);
     return *best;
 }
 

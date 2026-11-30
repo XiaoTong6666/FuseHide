@@ -29,7 +29,6 @@ import android.os.Handler
 import android.os.Looper
 import android.system.Os
 import android.system.StructUtsname
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -77,6 +76,7 @@ import io.github.xiaotong6666.fusehide.ui.feature.config.applist.AppListViewMode
 import io.github.xiaotong6666.fusehide.ui.feature.config.global.GlobalConfigPage
 import io.github.xiaotong6666.fusehide.ui.navigation3.Route
 import io.github.xiaotong6666.fusehide.ui.theme.FuseHideTheme
+import io.github.xiaotong6666.fusehide.util.Logger
 import io.github.xiaotong6666.uihelper.miuix.effect.LocalMiuixBlurEnabled
 import io.github.xiaotong6666.uihelper.mode.LocalUiMode
 import io.github.xiaotong6666.uihelper.mode.UiMode
@@ -90,6 +90,8 @@ import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import java.lang.ref.WeakReference
 import java.util.UUID
+
+private val LOGGER = Logger("UI")
 
 class MainActivity :
     ComponentActivity(),
@@ -106,7 +108,7 @@ class MainActivity :
                 .getDeclaredMethod("getBoolean", String::class.java, Boolean::class.javaPrimitiveType)
                 .invoke(null, name, false) as Boolean
         } catch (th: Throwable) {
-            Log.e("FuseHide", "getProp", th)
+            LOGGER.e("getProp", th)
             false
         }
 
@@ -116,7 +118,7 @@ class MainActivity :
                 .getDeclaredMethod("get", String::class.java, String::class.java)
                 .invoke(null, name, "") as String
         } catch (th: Throwable) {
-            Log.e("FuseHide", "getProp", th)
+            LOGGER.e("getProp", th)
             ""
         }
     }
@@ -137,7 +139,7 @@ class MainActivity :
             context = this,
             onTimeout = { token ->
                 if (token != activeStatusCheckToken) {
-                    Log.d("FuseHide", "ignore stale timeout token=$token active=$activeStatusCheckToken")
+                    LOGGER.d("ignore stale timeout token=$token active=$activeStatusCheckToken")
                     return@HookStatusProbe
                 }
                 statusBinderReference = null
@@ -357,7 +359,7 @@ class MainActivity :
                                         mainViewModel.setDebugLoggingEnabled(enabled)
                                         DebugLogSettings.refreshInjectedProcesses(this@MainActivity)
                                     } else {
-                                        Log.e("FuseHide", "failed to persist debug logging setting")
+                                        LOGGER.e("failed to persist debug logging setting")
                                     }
                                 },
                                 onToggleLauncherIcon = {
@@ -366,10 +368,10 @@ class MainActivity :
                                         if (LauncherIconSettings.setHidden(this@MainActivity, hidden)) {
                                             mainViewModel.setLauncherIconHidden(hidden)
                                         } else {
-                                            Log.e("FuseHide", "launcher icon state did not change")
+                                            LOGGER.e("launcher icon state did not change")
                                         }
                                     } catch (e: RuntimeException) {
-                                        Log.e("FuseHide", "failed to change launcher icon visibility", e)
+                                        LOGGER.e("failed to change launcher icon visibility", e)
                                     }
                                 },
                             )
@@ -475,7 +477,7 @@ class MainActivity :
         mainViewModel.setSelectedTab(2)
         mainViewModel.setDebugPaths(debugPath, debugPath2)
         val debugActions = intent.getStringExtra(EXTRA_DEBUG_ACTIONS)
-        Log.d("FuseHide", "handleDebugIntent path=$debugPath path2=$debugPath2 actions=$debugActions")
+        LOGGER.d("handleDebugIntent path=$debugPath path2=$debugPath2 actions=$debugActions")
         appendOutput(
             "ADB debug intent path=${PathDebugText.escapeNonAscii(debugPath)} path2=${PathDebugText.escapeNonAscii(debugPath2)} actions=${debugActions ?: "(default)"}\n",
         )
@@ -491,7 +493,7 @@ class MainActivity :
         val state = mainViewModel.uiState.value
         val pathText = state.pathText
         val pathText2 = state.pathText2
-        Log.d("FuseHide", "runDebugProbe path=$pathText path2=$pathText2 actions=$actions")
+        LOGGER.d("runDebugProbe path=$pathText path2=$pathText2 actions=$actions")
         mainViewModel.clearOutput()
         appendOutput(
             "Running debug probe path=${PathDebugText.escapeNonAscii(pathText)} path2=${PathDebugText.escapeNonAscii(pathText2)} actions=${actions.joinToString(",")}\n",
@@ -574,7 +576,7 @@ class MainActivity :
 
     private fun startStatusCheck() {
         if (statusCheckInFlight) {
-            Log.d("FuseHide", "status check already in flight, ignore duplicate request")
+            LOGGER.d("status check already in flight, ignore duplicate request")
             return
         }
 
@@ -752,7 +754,7 @@ class MainActivity :
         text.lineSequence()
             .map { it.trimEnd() }
             .filter { it.isNotEmpty() }
-            .forEach { Log.i("FuseHide", it) }
+            .forEach { LOGGER.i(it) }
     }
 
     override fun onDestroy() {

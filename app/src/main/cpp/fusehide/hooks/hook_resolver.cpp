@@ -198,7 +198,7 @@ std::optional<uintptr_t> ResolveLargestSymbolOffsetContaining(const ModuleInfo& 
     if (!match.has_value()) {
         return std::nullopt;
     }
-    DebugLogPrint(4, "resolved contains needle=%s picked=%s offset=0x%zx target=%p path=%s",
+    DebugLogPrint(4, "Hook", "resolved contains needle=%s picked=%s offset=0x%zx target=%p path=%s",
                   std::string(needle).c_str(), match->name.c_str(),
                   static_cast<size_t>(match->value),
                   reinterpret_cast<void*>(module.base + match->value), module.path.c_str());
@@ -600,9 +600,9 @@ void ApplyDerivedHookFeatureOverrides(const DeviceHookProfile& bestProfile,
         if (derivedFlag != nullptr) {
             *derivedFlag = true;
         }
-        __android_log_print(4, kLogTag, "derived hook offset %s=0x%zx votes=%d/%d base_profile=%s",
-                            label, static_cast<size_t>(derived->offset), derived->votes,
-                            derived->inputs, bestProfile.name);
+        FH_LOG(4, "Hook", "derived hook offset %s=0x%zx votes=%d/%d base_profile=%s", label,
+               static_cast<size_t>(derived->offset), derived->votes, derived->inputs,
+               bestProfile.name);
     };
 
     derive("ShouldNotCache", features.shouldNotCacheOffset,
@@ -666,11 +666,9 @@ DeviceHookInstallPlan ResolveDeviceHookInstallPlan(const ModuleInfo& module) {
     // Callback discovery can request this cached plan before the main hook-install path.
     const DirectoryEntriesAbi directoryEntriesAbi = DetectDirectoryEntriesAbi(module);
     gDirectoryEntriesAbi.store(directoryEntriesAbi, std::memory_order_release);
-    __android_log_print(4, kLogTag, "directory entries ABI=%s",
-                        DirectoryEntriesAbiName(directoryEntriesAbi));
+    FH_LOG(4, "Hook", "directory entries ABI=%s", DirectoryEntriesAbiName(directoryEntriesAbi));
     if (directoryEntriesAbi == DirectoryEntriesAbi::kUnknown) {
-        __android_log_print(6, kLogTag,
-                            "unknown DirectoryEntries ABI; skipping unsafe C++ container hooks");
+        FH_LOG(6, "Hook", "unknown DirectoryEntries ABI; skipping unsafe C++ container hooks");
     }
 
     const ResolvedHookFeatureOffsets features = ResolveHookFeatureOffsets(module);
@@ -698,7 +696,8 @@ DeviceHookInstallPlan ResolveDeviceHookInstallPlan(const ModuleInfo& module) {
     installPlan.runtimeStringSignatureResolved =
         features.isAppAccessiblePathSource == HookResolutionSource::kResolvedSymbol;
     if (installPlan.runtimeStringSignatureResolved)
-        DebugLogPrint(4, "string hook signature resolved exactly; classic object layout assumed");
+        DebugLogPrint(4, "Hook",
+                      "string hook signature resolved exactly; classic object layout assumed");
     int overrideCount = 0;
     ApplyResolvedHookFeatureOverrides(features, &installPlan.profile, &overrideCount);
     int derivedCount = 0;
@@ -743,23 +742,22 @@ DeviceHookInstallPlan ResolveDeviceHookInstallPlan(const ModuleInfo& module) {
 
     const int safeScore = std::max(bestScore, 0);
     if (resolvedCount == 0) {
-        __android_log_print(5, kLogTag,
-                            "device hook profile unavailable=%s without resolved features path=%s; "
-                            "profile offsets disabled",
-                            installPlan.profile.name, module.path.c_str());
+        FH_LOG(5, "Hook",
+               "device hook profile unavailable=%s without resolved features path=%s; "
+               "profile offsets disabled",
+               installPlan.profile.name, module.path.c_str());
     } else if (!profileTrusted) {
-        __android_log_print(
-            5, kLogTag,
-            "device hook profile untrusted name=%s score=%d/%d ties=%d overrides=%d "
-            "path=%s; unresolved offsets disabled",
-            installPlan.profile.name, safeScore, resolvedCount, bestTies, overrideCount,
-            module.path.c_str());
+        FH_LOG(5, "Hook",
+               "device hook profile untrusted name=%s score=%d/%d ties=%d overrides=%d "
+               "path=%s; unresolved offsets disabled",
+               installPlan.profile.name, safeScore, resolvedCount, bestTies, overrideCount,
+               module.path.c_str());
     } else {
-        __android_log_print(4, kLogTag,
-                            "selected device hook profile=%s score=%d/%d overrides=%d derived=%d "
-                            "path=%s",
-                            installPlan.profile.name, safeScore, resolvedCount, overrideCount,
-                            derivedCount, module.path.c_str());
+        FH_LOG(4, "Hook",
+               "selected device hook profile=%s score=%d/%d overrides=%d derived=%d "
+               "path=%s",
+               installPlan.profile.name, safeScore, resolvedCount, overrideCount, derivedCount,
+               module.path.c_str());
     }
 
     std::lock_guard<std::mutex> lock(cacheMutex);

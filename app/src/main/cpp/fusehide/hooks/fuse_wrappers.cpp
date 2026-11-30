@@ -29,7 +29,8 @@ void DebugRootCallbackProbe(size_t kind, const char* operation, uint64_t inode,
         static std::atomic<uint32_t> counts[4]{};
         if (kind < 4 && counts[kind].fetch_add(1, std::memory_order_relaxed) < 12) {
             const SessionToken token = CurrentSessionToken();
-            DebugLogPrint(4, "root callback probe op=%s ino=0x%llx fi=%p se=%p generation=%llu",
+            DebugLogPrint(4, "FUSE",
+                          "root callback probe op=%s ino=0x%llx fi=%p se=%p generation=%llu",
                           operation, static_cast<unsigned long long>(inode), fileInfo, token.se,
                           static_cast<unsigned long long>(token.generation));
         }
@@ -116,7 +117,7 @@ extern "C" void WrappedPfLookup(fuse_req_t req, uint64_t parent, const char* nam
                 tracked && HiddenPathPolicy::IsAnyHiddenSubtreePath(uid, *tracked);
             static std::atomic<int> sampled{0};
             if (!pathHidden || ShouldDebugLogLimited(sampled, 96)) {
-                DebugLogPrint(pathHidden ? 4 : 5,
+                DebugLogPrint(pathHidden ? 4 : 5, "FUSE",
                               "hide-diag lookup_mark uid=%u parent=0x%llx tracked_path=%s "
                               "name=%s tracked_path_hidden=%d",
                               static_cast<unsigned>(uid), static_cast<unsigned long long>(parent),
@@ -126,7 +127,7 @@ extern "C" void WrappedPfLookup(fuse_req_t req, uint64_t parent, const char* nam
         }
     }
     gCrossUidSensitiveLookup = IsCrossUidSensitiveLookup(parent, name);
-    DebugLogPrint(3, "lookup: req=%lu parent=%s name=%s", (unsigned long)req->unique,
+    DebugLogPrint(3, "FUSE", "lookup: req=%lu parent=%s name=%s", (unsigned long)req->unique,
                   InodePath(parent).c_str(), name ? DebugPreview(name).c_str() : "null");
 
     const auto fn = gOriginalPfLookup.get();
@@ -148,7 +149,7 @@ extern "C" void WrappedPfForget(fuse_req_t req, uint64_t ino, uint64_t nlookup) 
     if (DebugLoggingEnabled()) {
         static std::atomic<int> sampled{0};
         if (ShouldDebugLogLimited(sampled, 128)) {
-            DebugLogPrint(4,
+            DebugLogPrint(4, "FUSE",
                           "hide-diag forget_request ino=0x%llx nlookup=%llu "
                           "node_deleted_hook=%d",
                           static_cast<unsigned long long>(ino),
@@ -165,7 +166,7 @@ extern "C" void WrappedPfForgetMulti(fuse_req_t req, size_t count, FuseForgetDat
     if (DebugLoggingEnabled()) {
         static std::atomic<int> sampled{0};
         if (ShouldDebugLogLimited(sampled, 128)) {
-            DebugLogPrint(4,
+            DebugLogPrint(4, "FUSE",
                           "hide-diag forget_multi_request count=%zu "
                           "node_deleted_hook=%d",
                           count, gOriginalNodeDeleted.get() != nullptr ? 1 : 0);
@@ -184,7 +185,7 @@ extern "C" void WrappedNodeDeleted(void* tracker, const void* node) {
     if (DebugLoggingEnabled()) {
         static std::atomic<int> sampled{0};
         if (ShouldDebugLogLimited(sampled, 128)) {
-            DebugLogPrint(4,
+            DebugLogPrint(4, "FUSE",
                           "hide-diag node_deleted ino=0x%llx se=%p generation=%llu "
                           "session_known=%d",
                           static_cast<unsigned long long>(ino), token.se,
@@ -224,7 +225,8 @@ extern "C" void WrappedPfReaddirPostfilter(fuse_req_t req, uint64_t ino, uint32_
         return;
     }
     const ScopedReaddirContext scopedReaddir(req, uid, ino);
-    DebugLogPrint(3, "pf_readdir_postfilter uid=%u ino=%s err=%u off_in=%lld off_out=%lld size=%zu",
+    DebugLogPrint(3, "FUSE",
+                  "pf_readdir_postfilter uid=%u ino=%s err=%u off_in=%lld off_out=%lld size=%zu",
                   static_cast<unsigned>(uid), InodePath(ino).c_str(), error_in,
                   static_cast<long long>(off_in), static_cast<long long>(off_out), size_out);
 
@@ -248,11 +250,11 @@ extern "C" void WrappedPfLookupPostfilter(fuse_req_t req, uint64_t parent, uint3
                                           struct fuse_entry_bpf_out* febo) {
     const ScopedFuseRequestSession scopedSession(req);
     const uint32_t uid = RuntimeState::ReqUid(req);
-    DebugLogPrint(3, "pf_lookup_postfilter req=%p uid=%u parent=%s name=%s err_in=%u", req,
+    DebugLogPrint(3, "FUSE", "pf_lookup_postfilter req=%p uid=%u parent=%s name=%s err_in=%u", req,
                   static_cast<unsigned>(uid), InodePath(parent).c_str(),
                   name ? DebugPreview(name).c_str() : "null", error_in);
     if (IsHiddenLookupTarget(uid, parent, error_in, name)) {
-        DebugLogPrint(4, "pf_lookup_postfilter hide uid=%u parent=%s name=%s",
+        DebugLogPrint(4, "FUSE", "pf_lookup_postfilter hide uid=%u parent=%s name=%s",
                       static_cast<unsigned>(uid), InodePath(parent).c_str(), name);
         RuntimeState::ScheduleHiddenEntryInvalidation();
         if (ReplyErrorBridge::Reply(req, ENOENT, "pf_lookup_postfilter").has_value()) {
@@ -305,8 +307,9 @@ extern "C" void WrappedPfReaddir(fuse_req_t req, uint64_t ino, size_t size, off_
         return;
     }
     const ScopedReaddirContext scopedReaddir(req, uid, ino);
-    DebugLogPrint(3, "pf_readdir uid=%u ino=%s size=%zu off=%lld", static_cast<unsigned>(uid),
-                  InodePath(ino).c_str(), size, static_cast<long long>(off));
+    DebugLogPrint(3, "FUSE", "pf_readdir uid=%u ino=%s size=%zu off=%lld",
+                  static_cast<unsigned>(uid), InodePath(ino).c_str(), size,
+                  static_cast<long long>(off));
     gInPfReaddir = true;
     gPfReaddirUid = uid;
     gPfReaddirIno = ino;
@@ -327,7 +330,7 @@ extern "C" void WrappedDoReaddirCommon(fuse_req_t req, uint64_t ino, size_t size
         return;
     }
     const ScopedReaddirContext scopedReaddir(req, uid, ino);
-    DebugLogPrint(3, "do_readdir_common uid=%u ino=%s size=%zu off=%lld plus=%d",
+    DebugLogPrint(3, "FUSE", "do_readdir_common uid=%u ino=%s size=%zu off=%lld plus=%d",
                   static_cast<unsigned>(uid), InodePath(ino).c_str(), size,
                   static_cast<long long>(off), plus ? 1 : 0);
     // MediaProvider calls this synchronously from pf_readdir / pf_readdirplus
@@ -353,8 +356,9 @@ extern "C" void WrappedPfReaddirplus(fuse_req_t req, uint64_t ino, size_t size, 
         return;
     }
     const ScopedReaddirContext scopedReaddir(req, uid, ino);
-    DebugLogPrint(3, "pf_readdirplus uid=%u ino=%s size=%zu off=%lld", static_cast<unsigned>(uid),
-                  InodePath(ino).c_str(), size, static_cast<long long>(off));
+    DebugLogPrint(3, "FUSE", "pf_readdirplus uid=%u ino=%s size=%zu off=%lld",
+                  static_cast<unsigned>(uid), InodePath(ino).c_str(), size,
+                  static_cast<long long>(off));
     gInPfReaddirplus = true;
     gPfReaddirUid = uid;
     gPfReaddirIno = ino;
@@ -386,9 +390,8 @@ extern "C" void WrappedPfReaddirplus(fuse_req_t req, uint64_t ino, size_t size, 
         }
         gReaddirplusContinuation = previousFrame;
         if (!finished) {
-            __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                                "readdirplus continuation limit req=%lu ino=%s",
-                                static_cast<unsigned long>(req->unique), InodePath(ino).c_str());
+            FH_LOG(ANDROID_LOG_ERROR, "FUSE", "readdirplus continuation limit req=%lu ino=%s",
+                   static_cast<unsigned long>(req->unique), InodePath(ino).c_str());
             ReplyErrorBridge::Reply(req, EOVERFLOW, "readdirplus pagination");
         }
     } else {
@@ -408,7 +411,7 @@ extern "C" void WrappedPfGetattr(fuse_req_t req, uint64_t ino, void* fi) {
     const uint32_t uid = RuntimeState::ReqUid(req);
     gZeroAttrCacheForCurrentGetattr = IsTrackedHiddenSubtreeInode(uid, ino);
     if (HiddenPathPolicy::IsTestHiddenUid(uid)) {
-        DebugLogPrint(4, "pf_getattr test uid=%u ino=0x%lx", static_cast<unsigned>(uid),
+        DebugLogPrint(4, "FUSE", "pf_getattr test uid=%u ino=0x%lx", static_cast<unsigned>(uid),
                       (unsigned long)ino);
     }
     const auto fn = gOriginalPfGetattr.get();

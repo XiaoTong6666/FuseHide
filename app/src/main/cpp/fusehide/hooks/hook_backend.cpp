@@ -75,13 +75,13 @@ void InstallCompareHook(const ElfInfo& elfInfo, std::string_view symbolName,
     }
 
     if (slots.empty()) {
-        __android_log_print(6, kLogTag, "no %s found", displayLabel);
+        FH_LOG(6, "Hook", "no %s found", displayLabel);
         return;
     }
 
-    __android_log_print(4, kLogTag, "compare hook %s slots=%zu primary=%s alt=%s", displayLabel,
-                        slots.size(), std::string(symbolName).c_str(),
-                        altSymbolName.empty() ? "" : std::string(altSymbolName).c_str());
+    FH_LOG(4, "Hook", "compare hook %s slots=%zu primary=%s alt=%s", displayLabel, slots.size(),
+           std::string(symbolName).c_str(),
+           altSymbolName.empty() ? "" : std::string(altSymbolName).c_str());
 
     // Patch each slot
     for (const auto slotAddr : slots) {
@@ -92,7 +92,7 @@ void InstallCompareHook(const ElfInfo& elfInfo, std::string_view symbolName,
         if (mprotect(const_cast<void*>(pageStart), elfInfo.pageSizeRaw, PROT_READ | PROT_WRITE) <
             0) {
             const int err = errno;
-            __android_log_print(6, kLogTag, "failed with %d %s: mprotect", err, strerror(err));
+            FH_LOG(6, "Hook", "failed with %d %s: mprotect", err, strerror(err));
             continue;
         }
 
@@ -104,9 +104,9 @@ void InstallCompareHook(const ElfInfo& elfInfo, std::string_view symbolName,
         // Patch
         *slot = replacement;
 
-        __android_log_print(3, kLogTag, "patched %s slot=%p old=%p new=%p", displayLabel,
-                            reinterpret_cast<void*>(slotAddr),
-                            backup != nullptr ? *backup : nullptr, replacement);
+        FH_LOG(3, "Hook", "patched %s slot=%p old=%p new=%p", displayLabel,
+               reinterpret_cast<void*>(slotAddr), backup != nullptr ? *backup : nullptr,
+               replacement);
 
         // Flush instruction cache
         const auto flushEnd = reinterpret_cast<void*>((slotAddr + elfInfo.pageSizeRaw) & pageMask);
@@ -124,14 +124,14 @@ bool TryInstallCriticalHookFromPlan(const ModuleInfo& module, const CriticalHook
                                     const char* hookName, void* replacement, void** backup,
                                     const char* failureMessage) {
     if (!CanUseProfileBasedTarget(target.source)) {
-        DebugLogPrint(4, "skip profile-based hook %s source=%s on unsupported profile arch path=%s",
+        DebugLogPrint(4, "Hook",
+                      "skip profile-based hook %s source=%s on unsupported profile arch path=%s",
                       hookName, HookResolutionSourceName(target.source), module.path.c_str());
         return false;
     }
-    __android_log_print(4, kLogTag, "using hook target %s source=%s offset=0x%zx target=%p",
-                        hookName, HookResolutionSourceName(target.source),
-                        static_cast<size_t>(target.offset),
-                        reinterpret_cast<void*>(module.base + target.offset));
+    FH_LOG(4, "Hook", "using hook target %s source=%s offset=0x%zx target=%p", hookName,
+           HookResolutionSourceName(target.source), static_cast<size_t>(target.offset),
+           reinterpret_cast<void*>(module.base + target.offset));
     return TryInstallInlineHookAt(reinterpret_cast<void*>(module.base + target.offset), replacement,
                                   backup, failureMessage);
 }
@@ -140,12 +140,13 @@ bool TryInstallDeviceProfileInlineHook(const ModuleInfo& module, uintptr_t offse
                                        const char* hookName, void* replacement, void** backup,
                                        const char* failureMessage) {
     if (offset == 0) {
-        DebugLogPrint(4, "skip unresolved device profile hook %s path=%s", hookName,
+        DebugLogPrint(4, "Hook", "skip unresolved device profile hook %s path=%s", hookName,
                       module.path.c_str());
         return false;
     }
     if constexpr (!kSupportsDeviceProfileOffsets) {
-        DebugLogPrint(4, "skip device profile inline hook %s on unsupported profile arch path=%s",
+        DebugLogPrint(4, "Hook",
+                      "skip device profile inline hook %s on unsupported profile arch path=%s",
                       hookName, module.path.c_str());
         return false;
     }
@@ -190,12 +191,11 @@ bool HasAllCoreHooks(const CoreHookStatus& status) {
 }
 
 void LogCoreHookStatus(const char* stage, const CoreHookStatus& status) {
-    __android_log_print(4, kLogTag,
-                        "%s core hooks app=%d package=%d package_compare=%d bpf=%d strcasecmp=%d "
-                        "equals=%d",
-                        stage, status.appAccessible, status.packageOwned,
-                        status.packageCoveredByComparePath, status.bpfBacking, status.strcasecmp,
-                        status.equalsIgnoreCase);
+    FH_LOG(4, "Hook",
+           "%s core hooks app=%d package=%d package_compare=%d bpf=%d strcasecmp=%d "
+           "equals=%d",
+           stage, status.appAccessible, status.packageOwned, status.packageCoveredByComparePath,
+           status.bpfBacking, status.strcasecmp, status.equalsIgnoreCase);
 }
 
 std::optional<FileElfContext> BuildFileElfContext(const ModuleInfo& module) {
@@ -249,8 +249,7 @@ bool TryInstallInlineHookAt(void* target, void* replacement, void** backup,
                 return;
             }
         }
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "failed publication table full: %s",
-                            failureMessage);
+        FH_LOG(ANDROID_LOG_ERROR, "Hook", "failed publication table full: %s", failureMessage);
     };
     auto loadBackup = [&]() -> void* {
         return backup ? __atomic_load_n(backup, __ATOMIC_ACQUIRE) : nullptr;
@@ -263,20 +262,19 @@ bool TryInstallInlineHookAt(void* target, void* replacement, void** backup,
         hookName.remove_suffix(7);
     }
     if (backup != nullptr && publicationFailed()) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "previous hook may have published: %s target=%p", failureMessage,
-                            target);
+        FH_LOG(ANDROID_LOG_ERROR, "Hook", "previous hook may have published: %s target=%p",
+               failureMessage, target);
         return false;
     }
     if (backup != nullptr && loadBackup() != nullptr) {
-        __android_log_print(
-            4, kLogTag, "hook already installed %.*s target=%p replacement=%p backup=%p",
-            static_cast<int>(hookName.size()), hookName.data(), target, replacement, loadBackup());
+        FH_LOG(4, "Hook", "hook already installed %.*s target=%p replacement=%p backup=%p",
+               static_cast<int>(hookName.size()), hookName.data(), target, replacement,
+               loadBackup());
         return true;
     }
     const auto host = GetNativeHost();
     if (host.hook == nullptr) {
-        __android_log_print(6, kLogTag, "hook installer is null for %s", failureMessage);
+        FH_LOG(6, "Hook", "hook installer is null for %s", failureMessage);
         return false;
     }
     const int status = host.strict && backup
@@ -299,18 +297,17 @@ bool TryInstallInlineHookAt(void* target, void* replacement, void** backup,
     if (status != 0) {
         if (backup && loadBackup())
             retainFailedPublication();
-        __android_log_print(6, kLogTag, "%s: %d", failureMessage, status);
+        FH_LOG(6, "Hook", "%s: %d", failureMessage, status);
         return false;
     }
     if (backup && !loadBackup()) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "successful hook returned no original: %s",
-                            failureMessage);
+        FH_LOG(ANDROID_LOG_ERROR, "Hook", "successful hook returned no original: %s",
+               failureMessage);
         retainFailedPublication();
         return false;
     }
-    __android_log_print(4, kLogTag, "hook installed %.*s target=%p replacement=%p backup=%p",
-                        static_cast<int>(hookName.size()), hookName.data(), target, replacement,
-                        loadBackup());
+    FH_LOG(4, "Hook", "hook installed %.*s target=%p replacement=%p backup=%p",
+           static_cast<int>(hookName.size()), hookName.data(), target, replacement, loadBackup());
     return true;
 }
 
@@ -318,10 +315,10 @@ bool TryInstallFileInlineHook(const ModuleInfo& module, std::string_view symbolN
                               void* replacement, void** backup, const char* failureMessage) {
     auto target = ResolveTargetSymbol(module, symbolName);
     if (!target.has_value()) {
-        __android_log_print(3, kLogTag, "resolve failed %s", std::string(symbolName).c_str());
+        FH_LOG(3, "Hook", "resolve failed %s", std::string(symbolName).c_str());
         return false;
     }
-    DebugLogPrint(4, "install file inline symbol=%s target=%p replacement=%p path=%s",
+    DebugLogPrint(4, "Hook", "install file inline symbol=%s target=%p replacement=%p path=%s",
                   std::string(symbolName).c_str(), *target, replacement, module.path.c_str());
     return TryInstallInlineHookAt(*target, replacement, backup, failureMessage);
 }
@@ -330,11 +327,10 @@ bool TryInstallRuntimeInlineHook(const ModuleInfo& module, std::string_view symb
                                  void* replacement, void** backup, const char* failureMessage) {
     auto target = ResolveTargetSymbolRuntime(module, symbolName);
     if (!target.has_value()) {
-        __android_log_print(3, kLogTag, "runtime resolve failed %s",
-                            std::string(symbolName).c_str());
+        FH_LOG(3, "Hook", "runtime resolve failed %s", std::string(symbolName).c_str());
         return false;
     }
-    DebugLogPrint(4, "install runtime inline symbol=%s target=%p replacement=%p path=%s",
+    DebugLogPrint(4, "Hook", "install runtime inline symbol=%s target=%p replacement=%p path=%s",
                   std::string(symbolName).c_str(), *target, replacement, module.path.c_str());
     return TryInstallInlineHookAt(*target, replacement, backup, failureMessage);
 }
@@ -369,27 +365,27 @@ void PatchRuntimeRelocationSlots(const RuntimeDynamicInfo& runtimeDyn, uintptr_t
         }
     }
     if (slots.empty()) {
-        __android_log_print(6, kLogTag, "no %s found", label);
+        FH_LOG(6, "Hook", "no %s found", label);
         return;
     }
 
-    __android_log_print(4, kLogTag, "compare hook %s slots=%zu", label, slots.size());
+    FH_LOG(4, "Hook", "compare hook %s slots=%zu", label, slots.size());
     for (const auto slotAddr : slots) {
         auto* slot = reinterpret_cast<void**>(slotAddr);
         const uintptr_t pageMask = ~static_cast<uintptr_t>(pageSize - 1);
         auto* pageStart = reinterpret_cast<void*>(slotAddr & pageMask);
         if (mprotect(pageStart, pageSize, PROT_READ | PROT_WRITE) < 0) {
             const int err = errno;
-            __android_log_print(6, kLogTag, "failed with %d %s: mprotect", err, strerror(err));
+            FH_LOG(6, "Hook", "failed with %d %s: mprotect", err, strerror(err));
             continue;
         }
         if (backup != nullptr) {
             *backup = *slot;
         }
         *slot = replacement;
-        __android_log_print(3, kLogTag, "patched %s slot=%p old=%p new=%p", label,
-                            reinterpret_cast<void*>(slotAddr),
-                            backup != nullptr ? *backup : nullptr, replacement);
+        FH_LOG(3, "Hook", "patched %s slot=%p old=%p new=%p", label,
+               reinterpret_cast<void*>(slotAddr), backup != nullptr ? *backup : nullptr,
+               replacement);
         FlushCodeRange(pageStart, reinterpret_cast<void*>((slotAddr + pageSize) & pageMask));
         mprotect(pageStart, pageSize, PROT_READ);
     }
@@ -423,27 +419,26 @@ extern "C" __attribute__((visibility("default"))) bool FuseHideInstallEarlyCalle
         },
         &importer);
     if (!importer.base || !importer.phdrs || !importer.phnum) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "early loader hook unavailable: libdl ELF not loaded");
+        FH_LOG(ANDROID_LOG_ERROR, "Hook", "early loader hook unavailable: libdl ELF not loaded");
         return false;
     }
     const auto dynamic = ParseRuntimeDynamicInfo(importer);
     if (!dynamic) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "early loader hook unavailable: libdl dynamic data absent");
+        FH_LOG(ANDROID_LOG_ERROR, "Hook",
+               "early loader hook unavailable: libdl dynamic data absent");
         return false;
     }
     const auto index = FindRuntimeSymbolIndex(
         *dynamic, reinterpret_cast<const uint8_t*>(symbol.data()), symbol.size());
     if (!index) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "early loader hook unavailable: %s import absent", symbolName);
+        FH_LOG(ANDROID_LOG_ERROR, "Hook", "early loader hook unavailable: %s import absent",
+               symbolName);
         return false;
     }
     const auto slots = FindRuntimeRelocationSlotsForSymbol(*dynamic, *index, importer.base);
     if (slots.size() != 1) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "early loader hook refused: relocation count=%zu", slots.size());
+        FH_LOG(ANDROID_LOG_ERROR, "Hook", "early loader hook refused: relocation count=%zu",
+               slots.size());
         return false;
     }
     // Restore exactly the original read-only protection. Reject unexpected
@@ -480,21 +475,20 @@ extern "C" __attribute__((visibility("default"))) bool FuseHideInstallEarlyCalle
         }
     }
     if (!readOnly) {
-        __android_log_print(ANDROID_LOG_WARN, kLogTag,
-                            "early loader GOT refused: %s not read-only RELRO", symbolName);
+        FH_LOG(ANDROID_LOG_WARN, "Hook", "early loader GOT refused: %s not read-only RELRO",
+               symbolName);
         return false;
     }
     auto* slot = reinterpret_cast<void**>(addr);
     void* expectedOriginal = dlsym(RTLD_DEFAULT, symbolName);
     if (expectedOriginal == nullptr ||
         __atomic_load_n(slot, __ATOMIC_ACQUIRE) != expectedOriginal) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "early loader hook refused: unexpected relocation target");
+        FH_LOG(ANDROID_LOG_ERROR, "Hook",
+               "early loader hook refused: unexpected relocation target");
         return false;
     }
     if (mprotect(reinterpret_cast<void*>(page), pageSize, PROT_READ | PROT_WRITE) != 0) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "early loader hook mprotect failed errno=%d", errno);
+        FH_LOG(ANDROID_LOG_ERROR, "Hook", "early loader hook mprotect failed errno=%d", errno);
         return false;
     }
     // Publish the real caller-aware linker entry before any caller can enter
@@ -505,20 +499,19 @@ extern "C" __attribute__((visibility("default"))) bool FuseHideInstallEarlyCalle
                                                        __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
     const int restore = mprotect(reinterpret_cast<void*>(page), pageSize, PROT_READ);
     if (restore != 0) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "early loader hook page protection restore failed errno=%d", errno);
+        FH_LOG(ANDROID_LOG_ERROR, "Hook",
+               "early loader hook page protection restore failed errno=%d", errno);
         // Keep any published replacement and its original callable.
     }
     if (!installed) {
         // Do not clear a published backup: a concurrent caller may retain the replacement.
-        __android_log_print(ANDROID_LOG_WARN, kLogTag, "early loader GOT changed during install");
+        FH_LOG(ANDROID_LOG_WARN, "Hook", "early loader GOT changed during install");
         return false;
     }
     if (restore != 0)
         return false;
-    __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                        "early loader GOT hook installed symbol=%s module=%s slot=%p", symbolName,
-                        importer.path.c_str(), slot);
+    FH_LOG(ANDROID_LOG_INFO, "Hook", "early loader GOT hook installed symbol=%s module=%s slot=%p",
+           symbolName, importer.path.c_str(), slot);
     return true;
 #else
     (void)symbolName;
@@ -535,7 +528,7 @@ bool InstallHookForSymbol(std::string_view symbolName, void* replacement, void**
     }
     auto module = FindTargetModule();
     if (!module.has_value()) {
-        __android_log_print(6, kLogTag, "no %s found", kTargetLibrary);
+        FH_LOG(6, "Hook", "no %s found", kTargetLibrary);
         return false;
     }
     const bool useRuntimeElf = module->path.find("!/") != std::string::npos;

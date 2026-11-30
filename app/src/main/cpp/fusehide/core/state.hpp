@@ -14,7 +14,6 @@
 
 #pragma once
 
-#include <android/log.h>
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -46,6 +45,7 @@
 #include <vector>
 
 #include "fusehide/hooks/hook_abi.hpp"
+#include "fusehide/logging.hpp"
 #include "fusehide/native_hook_api.hpp"
 
 struct fuse_session {};
@@ -104,7 +104,6 @@ struct DirectoryEntry {
 
 namespace fusehide {
 
-inline constexpr const char* kLogTag = "FuseHide";
 inline constexpr const char* kTargetLibrary = "libfuse_jni.so";
 inline constexpr std::string_view kVisibleStorageRoots[] = {"/storage/emulated/0"};
 // Public FUSE volumes have per-volume roots, e.g. /storage/0000-0000.
@@ -590,27 +589,19 @@ inline bool ShouldDebugLogLimited(std::atomic<int>& counter, int limit = 8) {
     return DebugLoggingEnabled() && ShouldLogLimited(counter, limit);
 }
 
-template <typename... Args>
-inline void DebugLogPrintUnchecked(int priority, const char* fmt, Args... args) {
-    if constexpr (sizeof...(Args) == 0) {
-        __android_log_write(priority, kLogTag, fmt);
-    } else {
-        __android_log_print(priority, kLogTag, fmt, args...);
-    }
-}
-
 // Guard call-site expressions, not just the logcat write. Many diagnostics
 // build temporary path strings in hot FUSE callbacks, which should have zero
 // formatting/allocation overhead while disabled in Release. Preserve errno
 // across formatting and logging: libc hook callers may inspect it even when
 // a wrapped function returns -1.
-#define DebugLogPrint(...)                                   \
-    do {                                                     \
-        if (::fusehide::DebugLoggingEnabled()) {             \
-            const int saved_debug_errno = errno;             \
-            ::fusehide::DebugLogPrintUnchecked(__VA_ARGS__); \
-            errno = saved_debug_errno;                       \
-        }                                                    \
+#define DebugLogPrint(priority, component, fmt, ...)                                  \
+    do {                                                                              \
+        if (::fusehide::DebugLoggingEnabled()) {                                      \
+            const int saved_debug_errno = errno;                                      \
+            ::fusehide::DebugLogPrintUnchecked(                                       \
+                priority, FH_LOG_MESSAGE(component, fmt) __VA_OPT__(, ) __VA_ARGS__); \
+            errno = saved_debug_errno;                                                \
+        }                                                                             \
     } while (false)
 
 std::shared_ptr<const CompiledHideRule> ResolveHideRuleForUid(uint32_t uid);

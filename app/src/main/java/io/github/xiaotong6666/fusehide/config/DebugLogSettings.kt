@@ -22,10 +22,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.os.Bundle
-import android.util.Log
 import androidx.core.content.ContextCompat
 import io.github.xiaotong6666.fusehide.BuildConfig
+import io.github.xiaotong6666.fusehide.util.Logger
 import java.util.concurrent.atomic.AtomicBoolean
+
+private val LOGGER = Logger("Debug")
 
 /**
  * Runtime diagnostics are independent from hide rules: enabling logcat tracing must never
@@ -72,19 +74,19 @@ object DebugLogSettings {
         val enabled = try {
             val bundle = context.contentResolver.call(providerUri, METHOD_GET_DEBUG_LOGGING, null, null)
             if (bundle == null || !bundle.containsKey(KEY_ENABLED)) {
-                Log.w("FuseHide", "debug log setting unavailable from provider")
+                LOGGER.w("debug log setting unavailable from provider")
                 return false
             }
             bundle.getBoolean(KEY_ENABLED)
         } catch (t: Throwable) {
-            Log.w("FuseHide", "failed to read debug log setting", t)
+            LOGGER.w("failed to read debug log setting", t)
             return false
         }
         return try {
             HideConfigNativeBridge.setDebugLoggingEnabled(enabled)
             true
         } catch (t: Throwable) {
-            Log.e("FuseHide", "failed to update native debug logging", t)
+            LOGGER.e("failed to update native debug logging", t)
             false
         }
     }
@@ -144,12 +146,12 @@ object DebugLogSettings {
                     app.unregisterReceiver(receiver)
                     injectedReceiverRegistered.set(false)
                 } catch (rollback: Throwable) {
-                    Log.e("FuseHide", "debug receiver rollback failed", rollback)
+                    LOGGER.e("debug receiver rollback failed", rollback)
                 }
             } else {
                 injectedReceiverRegistered.set(false)
             }
-            Log.e("FuseHide", "failed to register native debug logging receiver", t)
+            LOGGER.e("failed to register native debug logging receiver", t)
             return
         }
         Thread({ applyFromProvider(app) }, "FuseHide-debug-initial").start()

@@ -111,7 +111,7 @@ std::optional<Entries> LookupRootSnapshotCache(
     const uint64_t parentGeneration = gRootSnapshotParentGeneration.load(std::memory_order_acquire);
     const auto it = gRootSnapshotCache.find(key);
     if (it == gRootSnapshotCache.end()) {
-        DebugLogPrint(4,
+        DebugLogPrint(4, "FUSE",
                       "cache root_snapshot miss uid=%u path=%s fingerprint=%llu reason=empty "
                       "generation=%llu package_generation=%llu parent_generation=%llu",
                       static_cast<unsigned>(uid), DebugPreview(canonicalPath).c_str(),
@@ -131,7 +131,7 @@ std::optional<Entries> LookupRootSnapshotCache(
     if (it->second.configGeneration != configGeneration ||
         it->second.packageSetGeneration != packageSetGeneration ||
         it->second.parentGeneration != parentGeneration || snapshot == nullptr) {
-        DebugLogPrint(4,
+        DebugLogPrint(4, "FUSE",
                       "cache root_snapshot miss uid=%u path=%s fingerprint=%llu reason=stale "
                       "cached_generation=%llu live_generation=%llu "
                       "cached_package_generation=%llu live_package_generation=%llu "
@@ -148,13 +148,13 @@ std::optional<Entries> LookupRootSnapshotCache(
         return std::nullopt;
     }
     if (!CompiledHideRulesSemanticallyEqual(rule, it->second.rule)) {
-        DebugLogPrint(4,
+        DebugLogPrint(4, "FUSE",
                       "cache root_snapshot miss uid=%u path=%s fingerprint=%llu reason=collision",
                       static_cast<unsigned>(uid), DebugPreview(canonicalPath).c_str(),
                       static_cast<unsigned long long>(fingerprint));
         return std::nullopt;
     }
-    DebugLogPrint(4,
+    DebugLogPrint(4, "FUSE",
                   "cache root_snapshot hit uid=%u path=%s fingerprint=%llu entries=%zu "
                   "generation=%llu package_generation=%llu parent_generation=%llu",
                   static_cast<unsigned>(uid), DebugPreview(canonicalPath).c_str(),
@@ -212,7 +212,7 @@ void MaybeStoreRootSnapshotCache(uint32_t uid, std::string_view path,
     }
     gRootSnapshotCache.insert_or_assign(
         RootSnapshotCacheKey{token, uid, fingerprint, canonicalPath}, std::move(cacheEntry));
-    DebugLogPrint(4,
+    DebugLogPrint(4, "FUSE",
                   "cache root_snapshot store uid=%u path=%s fingerprint=%llu entries=%zu "
                   "generation=%llu package_generation=%llu parent_generation=%llu",
                   static_cast<unsigned>(uid), DebugPreview(canonicalPath).c_str(),
@@ -245,7 +245,7 @@ void BumpRootSnapshotParentGeneration(const char* reason) {
         generation = gRootSnapshotParentGeneration.fetch_add(1, std::memory_order_acq_rel) + 1;
         gRootSnapshotCache.clear();
     }
-    DebugLogPrint(4, "root snapshot invalidated reason=%s generation=%llu", reason,
+    DebugLogPrint(4, "FUSE", "root snapshot invalidated reason=%s generation=%llu", reason,
                   static_cast<unsigned long long>(generation));
 }
 

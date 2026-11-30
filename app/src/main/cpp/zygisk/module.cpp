@@ -15,7 +15,6 @@
 #include "zygisk.hpp"
 
 #include <android/dlext.h>
-#include <android/log.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <sys/socket.h>
@@ -30,7 +29,7 @@
 #include "dlopen_monitor.hpp"
 #include "dobby.h"
 #include "lsposed_scope.hpp"
-#include "zygisk_log.hpp"
+#include "fusehide/logging.hpp"
 
 // Used by dlopen_monitor.cpp / dex_loader.cpp.
 JavaVM* gVm = nullptr;
@@ -38,7 +37,6 @@ void* gFuseHideHandle = nullptr;
 
 namespace {
 
-constexpr char kLogTag[] = "FuseHide";
 constexpr char kDexRelPath[] = "dex";
 constexpr char kFuseHideLibrary[] = "libfusehide.so";
 constexpr char kLsposedScopeFlag[] = "lsp_scope_enabled";
@@ -85,7 +83,7 @@ bool PreloadModuleRuntime(zygisk::Api* api, JNIEnv* env) {
     }
     const int moduleDirFd = api->getModuleDir();
     if (moduleDirFd < 0) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "getModuleDir failed");
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "getModuleDir failed");
         return false;
     }
 
@@ -96,9 +94,8 @@ bool PreloadModuleRuntime(zygisk::Api* api, JNIEnv* env) {
     close(moduleDirFd);
 
     if (dexDirFd < 0 || libraryFd < 0) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "failed to open module resources for abi=%s: %s", kAbi,
-                            strerror(errno));
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "failed to open module resources for abi=%s: %s", kAbi,
+               strerror(errno));
         if (dexDirFd >= 0) {
             close(dexDirFd);
         }
@@ -121,8 +118,7 @@ bool PreloadModuleRuntime(zygisk::Api* api, JNIEnv* env) {
     gFuseHideHandle = android_dlopen_ext(kFuseHideLibrary, RTLD_NOW | RTLD_LOCAL, &extinfo);
     close(libraryFd);
     if (gFuseHideHandle == nullptr) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "preload libfusehide.so failed: %s",
-                            dlerror());
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "preload libfusehide.so failed: %s", dlerror());
         return false;
     }
 
@@ -133,12 +129,11 @@ bool PreloadModuleRuntime(zygisk::Api* api, JNIEnv* env) {
     using JniOnLoad = jint (*)(JavaVM*, void*);
     const auto onLoad = reinterpret_cast<JniOnLoad>(dlsym(gFuseHideHandle, "JNI_OnLoad"));
     if (gVm == nullptr || onLoad == nullptr || onLoad(gVm, nullptr) < JNI_VERSION_1_6) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "preloaded native VM initialization failed");
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "preloaded native VM initialization failed");
         return false;
     }
 
-    __android_log_print(ANDROID_LOG_INFO, kLogTag, "preloaded module runtime for abi=%s", kAbi);
+    FH_LOG(ANDROID_LOG_INFO, "Zygisk", "preloaded module runtime for abi=%s", kAbi);
     return true;
 }
 
@@ -156,8 +151,7 @@ bool ShouldSkipForLsposedScope(zygisk::Api* api) {
         return false;
     }
     close(flagFd);
-    __android_log_print(ANDROID_LOG_WARN, kLogTag,
-                        "LSPosed scope flag detected; skip Zygisk backend");
+    FH_LOG(ANDROID_LOG_WARN, "Zygisk", "LSPosed scope flag detected; skip Zygisk backend");
     return true;
 }
 
@@ -186,8 +180,8 @@ void HandleScopeRequest(int client) {
             if (fd >= 0)
                 close(fd);
             else
-                __android_log_print(ANDROID_LOG_WARN, kLogTag,
-                                    "failed to disable Zygisk module: %s", strerror(errno));
+                FH_LOG(ANDROID_LOG_WARN, "Zygisk", "failed to disable Zygisk module: %s",
+                       strerror(errno));
         }
     }
     send(client, &scope, sizeof(scope), MSG_NOSIGNAL);
@@ -209,14 +203,14 @@ bool ShouldSkipForLsposedDatabase(zygisk::Api* api, int uid, int target) {
         close(client);
     }
     if (scope == fusehide::zygisk::LsposedScope::kEnabled) {
-        __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                            "LSPosed MediaProvider scope enabled for user=%d; skip Zygisk backend",
-                            uid / 100000);
+        FH_LOG(ANDROID_LOG_INFO, "Zygisk",
+               "LSPosed MediaProvider scope enabled for user=%d; skip Zygisk backend",
+               uid / 100000);
         return true;
     }
     if (scope != fusehide::zygisk::LsposedScope::kDisabled) {
-        __android_log_print(ANDROID_LOG_WARN, kLogTag,
-                            "LSPosed scope query unavailable; checking loaded native runtime");
+        FH_LOG(ANDROID_LOG_WARN, "Zygisk",
+               "LSPosed scope query unavailable; checking loaded native runtime");
     }
     return false;
 }
@@ -244,8 +238,8 @@ class FuseHideZygiskModule : public zygisk::ModuleBase {
             return;
         }
         if (!PreloadModuleRuntime(api_, gVmEnv())) {
-            __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                                "failed to preload module runtime for target process");
+            FH_LOG(ANDROID_LOG_ERROR, "Zygisk",
+                   "failed to preload module runtime for target process");
             shouldInject_ = false;
         } else {
             // Patch libdl's caller-aware import before it can load libfuse_jni.so.

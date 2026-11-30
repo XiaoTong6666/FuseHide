@@ -23,11 +23,13 @@ import android.content.ContextWrapper;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Process;
-import android.util.Log;
 import io.github.xiaotong6666.fusehide.config.HideConfigNativeBridge;
+import io.github.xiaotong6666.fusehide.util.Logger;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class StatusBroadcastReceiver extends BroadcastReceiver {
+    private static final Logger LOGGER = new Logger("Status");
+
     private static final String APP_PACKAGE = "io.github.xiaotong6666.fusehide";
     private static final String ACTION_GET_STATUS = APP_PACKAGE + ".GET_STATUS";
     private static final String ACTION_SET_STATUS = APP_PACKAGE + ".SET_STATUS";
@@ -88,14 +90,14 @@ public final class StatusBroadcastReceiver extends BroadcastReceiver {
 
     private void handleGetStatus(Intent intent) {
         try {
-            Log.d("FuseHide", "recv " + intent);
+            LOGGER.d("recv " + intent);
             PendingIntent pendingIntent = getPendingIntentExtra(intent);
             if (pendingIntent == null) {
-                Log.e("FuseHide", "no pendingintent?");
+                LOGGER.e("no pendingintent?");
                 return;
             }
             if (!APP_PACKAGE.equals(pendingIntent.getCreatorPackage())) {
-                Log.e("FuseHide", "invalid pkg " + pendingIntent.getCreatorPackage());
+                LOGGER.e("invalid pkg " + pendingIntent.getCreatorPackage());
                 return;
             }
 
@@ -112,7 +114,7 @@ public final class StatusBroadcastReceiver extends BroadcastReceiver {
                                         try {
                                             capabilities = HideConfigNativeBridge.getRuntimeCapabilities();
                                         } catch (Throwable th) {
-                                            Log.e("FuseHide", "query native capabilities", th);
+                                            LOGGER.e("query native capabilities", th);
                                         }
                                         sendStatus(token, capabilities);
                                     } finally {
@@ -128,7 +130,7 @@ public final class StatusBroadcastReceiver extends BroadcastReceiver {
                 throw th;
             }
         } catch (Throwable th) {
-            Log.e("FuseHide", "send: ", th);
+            LOGGER.e("send: ", th);
         }
     }
 
@@ -144,31 +146,31 @@ public final class StatusBroadcastReceiver extends BroadcastReceiver {
             statusIntent.putExtra(EXTRA_RUNTIME_CAPABILITIES, capabilities);
             owner.sendBroadcast(statusIntent);
         } catch (Throwable th) {
-            Log.e("FuseHide", "send status", th);
+            LOGGER.e("send status", th);
         }
     }
 
     private void handleSetStatus(Intent intent) {
         try {
-            Log.d("FuseHide", "recv status " + intent);
+            LOGGER.d("recv status " + intent);
             if (hookStatusCallback == null) {
-                Log.e("FuseHide", "status callback missing");
+                LOGGER.e("status callback missing");
                 return;
             }
             String token = intent.getStringExtra(EXTRA_STATUS_QUERY_TOKEN);
             String activeToken = hookStatusCallback.getActiveStatusCheckToken();
             if (token == null || !token.equals(activeToken)) {
-                Log.d("FuseHide", "ignore stale status token=" + token + " active=" + activeToken);
+                LOGGER.d("ignore stale status token=" + token + " active=" + activeToken);
                 return;
             }
             PendingIntent pendingIntent = getPendingIntentExtra(intent);
             if (pendingIntent == null) {
-                Log.e("FuseHide", "status pendingintent missing");
+                LOGGER.e("status pendingintent missing");
                 return;
             }
             String creatorPackage = pendingIntent.getCreatorPackage();
             if (!PACKAGE_MEDIA.equals(creatorPackage) && !PACKAGE_MEDIA_GOOGLE.equals(creatorPackage)) {
-                Log.e("FuseHide", "invalid status pkg " + creatorPackage);
+                LOGGER.e("invalid status pkg " + creatorPackage);
                 return;
             }
             hookStatusCallback.onHookStatusReceived(
@@ -177,7 +179,7 @@ public final class StatusBroadcastReceiver extends BroadcastReceiver {
                     intent.getStringExtra(EXTRA_BACKEND),
                     intent.getIntExtra(EXTRA_RUNTIME_CAPABILITIES, 0));
         } catch (Throwable th) {
-            Log.e("FuseHide", "send: ", th);
+            LOGGER.e("send: ", th);
         }
     }
 }

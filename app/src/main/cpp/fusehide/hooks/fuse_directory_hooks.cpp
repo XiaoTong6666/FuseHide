@@ -78,7 +78,7 @@ DirectoryEntries FilterHiddenDirectoryEntries(uint32_t uid, std::string_view par
                   entries.end());
 
     if (entries.size() != before) {
-        DebugLogPrint(4, "filter dir entries uid=%u parent=%s removed=%zu remaining=%zu",
+        DebugLogPrint(4, "FUSE", "filter dir entries uid=%u parent=%s removed=%zu remaining=%zu",
                       static_cast<unsigned>(uid), DebugPreview(parentPath).c_str(),
                       before - entries.size(), entries.size());
     }
@@ -116,7 +116,8 @@ ValueDirectoryEntries FilterHiddenDirectoryEntries(uint32_t uid, std::string_vie
         }
     }
     if (filtered.size() != before) {
-        DebugLogPrint(4, "filter value dir entries uid=%u parent=%s removed=%zu remaining=%zu",
+        DebugLogPrint(4, "FUSE",
+                      "filter value dir entries uid=%u parent=%s removed=%zu remaining=%zu",
                       static_cast<unsigned>(uid), DebugPreview(parentPath).c_str(),
                       before - filtered.size(), filtered.size());
     }
@@ -135,7 +136,7 @@ Entries WrappedGetDirectoryEntriesForAbi(OriginalFn fn, void* wrapper, uint32_t 
         UpdateActiveReaddirPath(gCurrentReaddirReqUnique, path);
         if (gActiveReaddirContext.depth != 0 &&
             gActiveReaddirContext.reqUnique == gCurrentReaddirReqUnique) {
-            DebugLogPrint(4, "record readdir path req=%lu ino=%s path=%s",
+            DebugLogPrint(4, "FUSE", "record readdir path req=%lu ino=%s path=%s",
                           (unsigned long)gCurrentReaddirReqUnique,
                           InodePath(gActiveReaddirContext.pending.ino).c_str(),
                           DebugPreview(path).c_str());
@@ -148,7 +149,7 @@ Entries WrappedGetDirectoryEntriesForAbi(OriginalFn fn, void* wrapper, uint32_t 
             cachedEntries.has_value()) {
             if (DebugLoggingEnabled()) {
                 if (IsVisibleRootPath(path)) {
-                    DebugLogPrint(4,
+                    DebugLogPrint(4, "FUSE",
                                   "hide-diag get_dir req=%llu uid=%u source=cache entries=%zu "
                                   "path=%s",
                                   static_cast<unsigned long long>(gCurrentReaddirReqUnique),
@@ -169,7 +170,7 @@ Entries WrappedGetDirectoryEntriesForAbi(OriginalFn fn, void* wrapper, uint32_t 
     entries = FilterHiddenDirectoryEntries(uid, path, std::move(entries));
     if (DebugLoggingEnabled()) {
         if (IsVisibleRootPath(path) || (rawCount != entries.size())) {
-            DebugLogPrint(4,
+            DebugLogPrint(4, "FUSE",
                           "hide-diag get_dir req=%llu uid=%u source=original dirp=%d fn=%d "
                           "raw=%zu filtered=%zu path=%s",
                           static_cast<unsigned long long>(gCurrentReaddirReqUnique),
@@ -222,7 +223,8 @@ void WrappedAddDirectoryEntriesFromLowerFsForAbi(OriginalFn fn, DIR* dirp,
     const size_t before = entries->size();
     *entries = FilterHiddenDirectoryEntries(uid, parentPath, std::move(*entries));
     if (entries->size() != before) {
-        DebugLogPrint(4, "filter lower-fs dir entries uid=%u parent=%s removed=%zu remaining=%zu",
+        DebugLogPrint(4, "FUSE",
+                      "filter lower-fs dir entries uid=%u parent=%s removed=%zu remaining=%zu",
                       static_cast<unsigned>(uid), DebugPreview(parentPath).c_str(),
                       before - entries->size(), entries->size());
     }

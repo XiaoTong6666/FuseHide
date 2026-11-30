@@ -23,16 +23,18 @@ import android.content.pm.ApplicationInfo;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.Log;
 import io.github.libxposed.api.XposedModule;
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam;
 import io.github.xiaotong6666.fusehide.config.HideConfigNativeBridge;
 import io.github.xiaotong6666.fusehide.config.HideConfigStore;
 import io.github.xiaotong6666.fusehide.runtime.MediaProviderRuntime;
+import io.github.xiaotong6666.fusehide.util.Logger;
 import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class Entry extends XposedModule {
+    private static final Logger LOGGER = new Logger("Xposed");
+
     private static final String PACKAGE_MEDIA = HideConfigStore.PACKAGE_MEDIA;
     private static final String PACKAGE_MEDIA_GOOGLE = HideConfigStore.PACKAGE_MEDIA_GOOGLE;
     private final AtomicBoolean entryStarted = new AtomicBoolean();
@@ -50,15 +52,15 @@ public class Entry extends XposedModule {
         try {
             System.loadLibrary("fusehide");
         } catch (Throwable th) {
-            Log.e("FuseHide", "load native runtime", th);
+            LOGGER.e("load native runtime", th);
             return;
         }
         if (Build.SUPPORTED_ABIS.length > 0 && "x86_64".equals(Build.SUPPORTED_ABIS[0])) {
             if (!HideConfigNativeBridge.startXposedNativeHookObserver()) {
-                Log.w("FuseHide", "x64 LSPosed FUSE bootstrap unavailable; hiding not verified");
+                LOGGER.w("x64 LSPosed FUSE bootstrap unavailable; hiding not verified");
             }
         }
-        Log.d("FuseHide", "injected");
+        LOGGER.d("injected");
 
         final ClassLoader classLoader = param.getDefaultClassLoader();
 
@@ -71,18 +73,16 @@ public class Entry extends XposedModule {
                         "isUidAllowedAccessToDataOrObbPathForFuse", int.class, String.class);
                 hook(targetMethod).intercept(chain -> {
                     Object result = chain.proceed();
-                    Log.d(
-                            "FuseHide",
-                            "isUidAllowedAccessToDataOrObbPathForFuse uid="
-                                    + chain.getArgs().get(0)
-                                    + " path="
-                                    + chain.getArgs().get(1)
-                                    + " result="
-                                    + result);
+                    LOGGER.d("isUidAllowedAccessToDataOrObbPathForFuse uid="
+                            + chain.getArgs().get(0)
+                            + " path="
+                            + chain.getArgs().get(1)
+                            + " result="
+                            + result);
                     return result;
                 });
             } catch (Throwable th) {
-                Log.e("FuseHide", "hook isUidAllowedAccessToDataOrObbPathForFuse", th);
+                LOGGER.e("hook isUidAllowedAccessToDataOrObbPathForFuse", th);
             }
         }
     }
@@ -97,12 +97,12 @@ public class Entry extends XposedModule {
                 try {
                     captureApplication((Application) chain.getThisObject(), "attach hook");
                 } catch (Throwable th) {
-                    Log.e("FuseHide", "capture Application", th);
+                    LOGGER.e("capture Application", th);
                 }
                 return result;
             });
         } catch (Throwable th) {
-            Log.e("FuseHide", "hook Application.attach", th);
+            LOGGER.e("hook Application.attach", th);
         }
         // If the attach hook was installed late, the Application may already exist.
         // Retry briefly on the main looper without holding up package loading.
@@ -118,7 +118,7 @@ public class Entry extends XposedModule {
                     Method current = activityThread.getDeclaredMethod("currentApplication");
                     captureApplication((Application) current.invoke(null), "ActivityThread");
                 } catch (Throwable th) {
-                    Log.w("FuseHide", "get current Application", th);
+                    LOGGER.w("get current Application", th);
                     return;
                 }
                 if (!applicationCaptured.get() && ++attempts < 20) handler.postDelayed(this, 250);
@@ -131,7 +131,7 @@ public class Entry extends XposedModule {
                 || (!PACKAGE_MEDIA.equals(app.getPackageName()) && !PACKAGE_MEDIA_GOOGLE.equals(app.getPackageName())))
             return;
         if (!applicationCaptured.compareAndSet(false, true)) return;
-        Log.d("FuseHide", "captured Application via " + source);
+        LOGGER.d("captured Application via " + source);
         MediaProviderRuntime.start(app, "xposed");
     }
 }

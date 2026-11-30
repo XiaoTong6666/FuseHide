@@ -248,7 +248,7 @@ HiddenPathClassification ClassifyHiddenPath(uint32_t uid, std::string_view path)
             if (it->second.configGeneration == generation &&
                 it->second.packageSetGeneration == packageSetGeneration) {
                 if (IsPathUnderVisibleRoot(path)) {
-                    DebugLogPrint(4,
+                    DebugLogPrint(4, "FUSE",
                                   "cache hidden_path hit uid=%u path=%s class=%s generation=%llu "
                                   "package_generation=%llu",
                                   static_cast<unsigned>(uid), DebugPreview(path).c_str(),
@@ -263,7 +263,7 @@ HiddenPathClassification ClassifyHiddenPath(uint32_t uid, std::string_view path)
         }
     }
     if (IsPathUnderVisibleRoot(path)) {
-        DebugLogPrint(4,
+        DebugLogPrint(4, "FUSE",
                       "cache hidden_path miss uid=%u path=%s reason=%s generation=%llu "
                       "package_generation=%llu",
                       static_cast<unsigned>(uid), DebugPreview(path).c_str(),
@@ -296,7 +296,7 @@ HiddenPathClassification ClassifyHiddenPath(uint32_t uid, std::string_view path)
                 gHiddenPathClassificationCache.emplace(std::move(key), entry);
             }
             if (IsPathUnderVisibleRoot(path)) {
-                DebugLogPrint(4,
+                DebugLogPrint(4, "FUSE",
                               "cache hidden_path store uid=%u path=%s class=%s generation=%llu "
                               "package_generation=%llu",
                               static_cast<unsigned>(uid), DebugPreview(path).c_str(),

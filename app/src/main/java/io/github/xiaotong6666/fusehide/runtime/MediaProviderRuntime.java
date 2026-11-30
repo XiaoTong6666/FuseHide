@@ -22,15 +22,17 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.Log;
 import io.github.xiaotong6666.fusehide.config.DebugLogSettings;
 import io.github.xiaotong6666.fusehide.config.HideConfig;
 import io.github.xiaotong6666.fusehide.config.HideConfigNativeBridge;
 import io.github.xiaotong6666.fusehide.config.HideConfigStore;
 import io.github.xiaotong6666.fusehide.status.StatusBroadcastReceiver;
+import io.github.xiaotong6666.fusehide.util.Logger;
 
 /** Shared Java runtime for the injected MediaProvider process. */
 public final class MediaProviderRuntime {
+    private static final Logger LOGGER = new Logger("Runtime");
+
     private static final String APP_PACKAGE = io.github.xiaotong6666.fusehide.BuildConfig.APPLICATION_ID;
     private static final String ACTION_GET_STATUS = APP_PACKAGE + ".GET_STATUS";
     // Main-looper owned; native arbitration still guards different class loaders.
@@ -58,7 +60,7 @@ public final class MediaProviderRuntime {
         handler.post(() -> {
             if (instance != null) {
                 if (!instance.backend.equals(backend)) {
-                    Log.w("FuseHide", "ignore competing Java runtime backend=" + backend);
+                    LOGGER.w("ignore competing Java runtime backend=" + backend);
                 }
                 return;
             }
@@ -67,7 +69,7 @@ public final class MediaProviderRuntime {
                 instance = new MediaProviderRuntime(app != null ? app : context, backend, handler);
                 instance.registerStatusReceiver();
             } catch (Throwable th) {
-                Log.e("FuseHide", "start Java runtime", th);
+                LOGGER.e("start Java runtime", th);
             }
         });
     }
@@ -85,7 +87,7 @@ public final class MediaProviderRuntime {
                     try {
                         configReload.requestReload(intent.getStringExtra(HideConfigStore.EXTRA_RELOAD_TOKEN));
                     } catch (Throwable th) {
-                        Log.e("FuseHide", "request config reload", th);
+                        LOGGER.e("request config reload", th);
                     }
                 }
             };
@@ -104,9 +106,9 @@ public final class MediaProviderRuntime {
                                 .putExtra(HideConfigStore.EXTRA_QUERY_TOKEN, queryToken)
                                 .putExtras(HideConfigStore.toBundle(config));
                         app.sendBroadcast(reply);
-                        Log.d("FuseHide", "reported applied hide config queryToken=" + queryToken);
+                        LOGGER.d("reported applied hide config queryToken=" + queryToken);
                     } catch (Throwable th) {
-                        Log.e("FuseHide", "query applied config", th);
+                        LOGGER.e("query applied config", th);
                     }
                 }
             };
@@ -147,9 +149,9 @@ public final class MediaProviderRuntime {
                     final String reason = pkg == null ? action : action + ":" + pkg;
                     try {
                         HideConfigNativeBridge.notifyPackageSetChanged(reason);
-                        Log.d("FuseHide", "package set changed reason=" + reason);
+                        LOGGER.d("package set changed reason=" + reason);
                     } catch (Throwable th) {
-                        Log.e("FuseHide", "notify package set changed", th);
+                        LOGGER.e("notify package set changed", th);
                     }
                 }
             };
@@ -169,7 +171,7 @@ public final class MediaProviderRuntime {
             receivers.register(receiver, filter, true);
 
         } catch (Throwable th) {
-            Log.e("FuseHide", "register", th);
+            LOGGER.e("register", th);
             // Never retry over partially registered receivers whose ownership is uncertain.
             if (receivers.rollback() && startAttempts < MAX_START_ATTEMPTS) {
                 mainHandler.postDelayed(this::registerStatusReceiver, 1000);
@@ -180,9 +182,9 @@ public final class MediaProviderRuntime {
         try {
             DebugLogSettings.registerInjectedProcess(app);
         } catch (Throwable th) {
-            Log.e("FuseHide", "register debug settings", th);
+            LOGGER.e("register debug settings", th);
         }
         configReload.startConfigReload("initial");
-        Log.d("FuseHide", "registered");
+        LOGGER.d("registered");
     }
 }

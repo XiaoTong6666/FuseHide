@@ -14,7 +14,6 @@
 
 #include "dex_loader.hpp"
 
-#include <android/log.h>
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -28,11 +27,9 @@
 #include <string>
 #include <vector>
 
-#include "zygisk_log.hpp"
+#include "fusehide/logging.hpp"
 
 namespace {
-
-constexpr char kLogTag[] = "FuseHide";
 
 jobject gDexLoader = nullptr;
 
@@ -123,7 +120,7 @@ bool PreloadInjectedDex(JNIEnv* env, int dexDirFd) {
         if (scanFd >= 0) {
             close(scanFd);
         }
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "fdopendir failed: %s", strerror(errno));
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "fdopendir failed: %s", strerror(errno));
         return false;
     }
     while (struct dirent* entry = readdir(dir)) {
@@ -134,7 +131,7 @@ bool PreloadInjectedDex(JNIEnv* env, int dexDirFd) {
     }
     closedir(dir);
     if (dexFiles.empty()) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "no injected dex in module directory");
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "no injected dex in module directory");
         return false;
     }
     std::sort(dexFiles.begin(), dexFiles.end());
@@ -146,8 +143,8 @@ bool PreloadInjectedDex(JNIEnv* env, int dexDirFd) {
     for (size_t i = 0; i < count; ++i) {
         const int fd = openat(dexDirFd, dexFiles[i].c_str(), O_RDONLY | O_CLOEXEC);
         if (fd < 0) {
-            __android_log_print(ANDROID_LOG_ERROR, kLogTag, "open %s failed: %s",
-                                dexFiles[i].c_str(), strerror(errno));
+            FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "open %s failed: %s", dexFiles[i].c_str(),
+                   strerror(errno));
             continue;
         }
         struct stat st{};
@@ -166,7 +163,7 @@ bool PreloadInjectedDex(JNIEnv* env, int dexDirFd) {
         ++loaded;
     }
     if (loaded == 0) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "failed to mmap injected dex files");
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "failed to mmap injected dex files");
         return false;
     }
 
@@ -193,14 +190,14 @@ bool PreloadInjectedDex(JNIEnv* env, int dexDirFd) {
     env->DeleteLocalRef(loaderClass);
     if (loader == nullptr) {
         if (env->ExceptionCheck()) {
-            __android_log_print(ANDROID_LOG_ERROR, kLogTag, "InMemoryDexClassLoader failed");
+            FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "InMemoryDexClassLoader failed");
             env->ExceptionClear();
         }
         return false;
     }
     gDexLoader = env->NewGlobalRef(loader);
     env->DeleteLocalRef(loader);
-    __android_log_print(ANDROID_LOG_INFO, kLogTag, "loaded %zu injected dex files", loaded);
+    FH_LOG(ANDROID_LOG_INFO, "Zygisk", "loaded %zu injected dex files", loaded);
     return true;
 }
 
@@ -211,8 +208,7 @@ bool RegisterAllNativeMethods(JNIEnv* env) {
     if (!bridge) {
         if (env->ExceptionCheck())
             env->ExceptionClear();
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "HideConfigNativeBridge not found in injected dex");
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "HideConfigNativeBridge not found in injected dex");
         return false;
     }
 
@@ -223,8 +219,7 @@ bool RegisterAllNativeMethods(JNIEnv* env) {
         snprintf(symbol, sizeof(symbol), "%s%s", kJniSymbolPrefix, entry.jniSymbolSuffix);
         void* fn = dlsym(gFuseHideHandle, symbol);
         if (!fn) {
-            __android_log_print(ANDROID_LOG_ERROR, kLogTag, "dlsym %s failed: %s", symbol,
-                                dlerror());
+            FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "dlsym %s failed: %s", symbol, dlerror());
             env->DeleteLocalRef(bridge);
             return false;
         }
@@ -238,10 +233,10 @@ bool RegisterAllNativeMethods(JNIEnv* env) {
         env->ExceptionClear();
     env->DeleteLocalRef(bridge);
     if (result != JNI_OK || exception) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "RegisterNatives failed");
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "RegisterNatives failed");
         return false;
     }
-    __android_log_print(ANDROID_LOG_INFO, kLogTag, "registered %d native methods", count);
+    FH_LOG(ANDROID_LOG_INFO, "Zygisk", "registered %d native methods", count);
     return true;
 }
 
@@ -286,9 +281,9 @@ JavaStartResult StartInjectedJava(JNIEnv* env) {
         return finish(JavaStartResult::kFailed);
     env->CallStaticVoidMethod(entryClass, init, context);
     if (env->ExceptionCheck()) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "ZygiskEntry.init failed");
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "ZygiskEntry.init failed");
         return finish(JavaStartResult::kFailed);
     }
-    __android_log_print(ANDROID_LOG_INFO, kLogTag, "ZygiskEntry.init invoked");
+    FH_LOG(ANDROID_LOG_INFO, "Zygisk", "ZygiskEntry.init invoked");
     return finish(JavaStartResult::kDispatched);
 }

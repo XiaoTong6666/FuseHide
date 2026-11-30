@@ -9,7 +9,7 @@
 #include "dobby.h"
 
 #if defined(__ANDROID__)
-#include <android/log.h>
+#include "fusehide/logging.hpp"
 #else
 #include <cstdio>
 #endif
@@ -41,9 +41,8 @@ std::array<HookSlot, kNativeHookCapacity> gSlots{};
 
 void LogFailure(const char* phase, void* target, const DobbyHookResult& result) {
 #if defined(__ANDROID__)
-    __android_log_print(ANDROID_LOG_ERROR, "FuseHide",
-                        "native hook %s target=%p status=%u cause=%u retained=%u", phase, target,
-                        result.status, result.cause, result.handle != 0);
+    FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "native hook %s target=%p status=%u cause=%u retained=%u",
+           phase, target, result.status, result.cause, result.handle != 0);
 #else
     std::fprintf(stderr, "native hook %s target=%p status=%u cause=%u retained=%u\n", phase, target,
                  result.status, result.cause, result.handle != 0);
@@ -149,8 +148,8 @@ int InstallNativeHookInternal(void* target, void* replacement, void** backup, vo
 
 #if (defined(__aarch64__) || defined(__x86_64__)) && defined(__ANDROID__)
     if (result.sync_mode == DOBBY_SYNC_CACHE_ONLY)
-        __android_log_print(ANDROID_LOG_WARN, "FuseHide",
-                            "native hook target=%p uses cache-only synchronization", target);
+        FH_LOG(ANDROID_LOG_WARN, "Zygisk", "native hook target=%p uses cache-only synchronization",
+               target);
 #endif
     const auto ticket = result.handle;
     if (!ticket || !result.original) {

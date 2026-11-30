@@ -297,8 +297,7 @@ Java_io_github_xiaotong6666_fusehide_config_HideConfigNativeBridge_setDebugLoggi
     JNIEnv*, jclass, jboolean enabled) {
     const bool on = enabled == JNI_TRUE;
     fusehide::gDetailedDebugLogging.store(on, std::memory_order_relaxed);
-    __android_log_print(ANDROID_LOG_INFO, fusehide::kLogTag, "native detailed debugging %s",
-                        on ? "enabled" : "disabled");
+    FH_LOG(ANDROID_LOG_INFO, "JNI", "native detailed debugging %s", on ? "enabled" : "disabled");
 }
 
 // Package add/remove is observed from the injected MediaProvider process and forwarded here so the

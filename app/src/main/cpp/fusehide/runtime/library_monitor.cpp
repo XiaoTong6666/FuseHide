@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "fusehide/runtime/library_monitor.hpp"
 
-#include <android/log.h>
+#include "fusehide/logging.hpp"
 #include <link.h>
 #include <pthread.h>
 
@@ -54,8 +54,7 @@ void* Observe(void* opaque) {
             return nullptr;
         if (args.bounded) {
             if (++attempt >= 30000) {
-                __android_log_print(ANDROID_LOG_ERROR, "FuseHide",
-                                    "phdr observer timed out; coverage unverified");
+                FH_LOG(ANDROID_LOG_ERROR, "Native", "phdr observer timed out; coverage unverified");
                 return nullptr;
             }
             std::this_thread::sleep_for(attempt < 10000 ? std::chrono::microseconds(200)
@@ -72,8 +71,7 @@ void* Observe(void* opaque) {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         } else {
             if (attempt == 2200) {
-                __android_log_print(ANDROID_LOG_INFO, "FuseHide",
-                                    "continuing low-frequency phdr observer");
+                FH_LOG(ANDROID_LOG_INFO, "Native", "continuing low-frequency phdr observer");
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
         }
@@ -104,8 +102,7 @@ extern "C" bool fusehide_start_library_observer(fusehide::LibraryObserverCallbac
     if (result != 0) {
         delete args;
         gObserverOwner.store(nullptr, std::memory_order_release);
-        __android_log_print(ANDROID_LOG_ERROR, "FuseHide", "cannot start phdr observer: %d",
-                            result);
+        FH_LOG(ANDROID_LOG_ERROR, "Native", "cannot start phdr observer: %d", result);
         return false;
     }
     pthread_detach(thread);

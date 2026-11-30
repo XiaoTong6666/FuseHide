@@ -62,16 +62,15 @@ void* BindNativeHost(const NativeApiEntries* api, StrictHookInstaller strict) {
                                                std::memory_order_acq_rel)) {
         const bool same = expected == ready && gHost.hook == api->hookFunc &&
                           gHost.unhook == api->unhookFunc && gHost.strict == strict;
-        __android_log_print(same ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR, kLogTag,
-                            same ? "native_init repeated; suppress duplicate callback registration"
-                                 : "native_init rejected conflicting or unfinished API binding");
+        FH_LOG(same ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR, "Native", "%s",
+               same ? "native_init repeated; suppress duplicate callback registration"
+                    : "native_init rejected conflicting or unfinished API binding");
         return nullptr;
     }
     gHost = {api->hookFunc, strict, api->unhookFunc};
     gBindingState.store(ready, std::memory_order_release);
-    __android_log_print(
-        ANDROID_LOG_INFO, kLogTag,
-        strict ? "Native API v3 strict publication enabled" : "Native API v2 bound");
+    FH_LOG(ANDROID_LOG_INFO, "Native", "%s",
+           strict ? "Native API v3 strict publication enabled" : "Native API v2 bound");
     return reinterpret_cast<void*>(+PostNativeInit);
 }
 

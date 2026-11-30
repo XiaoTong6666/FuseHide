@@ -93,9 +93,8 @@ namespace {
 
 void LogFallbackFailure(const char* caller) {
     if (ShouldLogLimited(gReplyErrFallbackLogCount, 8)) {
-        __android_log_print(6, kLogTag,
-                            "%s could not resolve fuse_reply_err; delegating to the original path",
-                            caller);
+        FH_LOG(6, "Runtime", "%s could not resolve fuse_reply_err; delegating to the original path",
+               caller);
     }
 }
 
@@ -345,7 +344,7 @@ bool IsProtectedMountTarget(std::string_view logicalPath) {
 bool RunInvalidation(const InvalidationTask& task) {
     if (task.kind != InvalidationKind::Root &&
         (task.logicalPath.empty() || IsProtectedMountTarget(task.logicalPath))) {
-        DebugLogPrint(4, "skip unknown or mount-protected invalidation se=%p ino=0x%lx",
+        DebugLogPrint(4, "Runtime", "skip unknown or mount-protected invalidation se=%p ino=0x%lx",
                       task.session, static_cast<unsigned long>(task.ino));
         // Missing paths are not successful notifications. Protected mount
         // targets are exempt and must remain untouched.
@@ -355,7 +354,7 @@ bool RunInvalidation(const InvalidationTask& task) {
         const auto notify = gOriginalNotifyInvalInode.get();
         if (notify != nullptr) {
             const int ret = notify(task.session, task.ino, 0, 0);
-            DebugLogPrint(4, "scheduled hidden inode invalidation ino=0x%lx ret=%d",
+            DebugLogPrint(4, "Runtime", "scheduled hidden inode invalidation ino=0x%lx ret=%d",
                           (unsigned long)task.ino, ret);
             return ret == 0 || ret == -ENOENT;
         }
@@ -368,7 +367,8 @@ bool RunInvalidation(const InvalidationTask& task) {
     }
     if (task.kind == InvalidationKind::Entry) {
         const int ret = notify(task.session, task.ino, task.name.c_str(), task.name.size());
-        DebugLogPrint(4, "scheduled specific entry invalidation parent=%s name=%s ret=%d",
+        DebugLogPrint(4, "Runtime",
+                      "scheduled specific entry invalidation parent=%s name=%s ret=%d",
                       InodePath(task.ino).c_str(), DebugPreview(task.name).c_str(), ret);
         return ret == 0 || ret == -ENOENT;
     }
@@ -383,7 +383,8 @@ bool RunInvalidation(const InvalidationTask& task) {
         const int ret = notify(task.session, task.ino, name.data(), name.size());
         if (ret != 0 && ret != -ENOENT)
             complete = false;
-        DebugLogPrint(4, "scheduled hidden entry invalidation parent=0x%lx name=%s ret=%d",
+        DebugLogPrint(4, "Runtime",
+                      "scheduled hidden entry invalidation parent=0x%lx name=%s ret=%d",
                       static_cast<unsigned long>(task.ino), DebugPreview(name).c_str(), ret);
     };
     if (rule != nullptr && task.kind == InvalidationKind::Root) {
@@ -395,7 +396,7 @@ bool RunInvalidation(const InvalidationTask& task) {
     if (scan) {
         DIR* dir = opendir(task.logicalPath.c_str());
         if (dir == nullptr) {
-            DebugLogPrint(2, "invalidation sweep failed path=%s errno=%d",
+            DebugLogPrint(2, "Runtime", "invalidation sweep failed path=%s errno=%d",
                           DebugPreview(task.logicalPath).c_str(), errno);
             return false;
         }
@@ -635,8 +636,8 @@ bool QueueInvalidation(InvalidationKind kind, SessionToken token, uint64_t ino,
         static std::atomic<uint64_t> rejected{0};
         const uint64_t count = rejected.fetch_add(1, std::memory_order_relaxed) + 1;
         if (count <= 4 || count % 1024 == 0) {
-            __android_log_print(ANDROID_LOG_WARN, kLogTag, "invalidation queue full; rejected=%llu",
-                                static_cast<unsigned long long>(count));
+            FH_LOG(ANDROID_LOG_WARN, "Runtime", "invalidation queue full; rejected=%llu",
+                   static_cast<unsigned long long>(count));
         }
         return false;
     }
@@ -818,8 +819,8 @@ SessionToken RegisterSession(void* session) {
     if (it == queue.sessions.end()) {
         it = queue.sessions.emplace(session, InvalidationSession{++queue.nextGeneration}).first;
 #if defined(__x86_64__)
-        __android_log_print(ANDROID_LOG_WARN, kLogTag,
-                            "new FUSE session observed se=%p; callbacks not verified yet", session);
+        FH_LOG(ANDROID_LOG_WARN, "Runtime",
+               "new FUSE session observed se=%p; callbacks not verified yet", session);
 #elif defined(__aarch64__)
         // ARM64 inline hooks are process-wide, but their backup pointers are
         // only populated after a successful Dobby installation. Do not infer
@@ -828,12 +829,12 @@ SessionToken RegisterSession(void* session) {
         const size_t installed = CountArm64FUSECallbacks(hooks);
         it->second.callbackCoverageKnown = true;
         it->second.callbackCoverageComplete = HasCompleteArm64HookCoverage(hooks);
-        __android_log_print(
-            it->second.callbackCoverageComplete ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR, kLogTag,
-            "FUSE callback coverage se=%p replaced=%zu required=%zu complete=%d "
-            "architecture=arm64",
-            session, installed, kRequiredFUSECallbacks,
-            it->second.callbackCoverageComplete ? 1 : 0);
+        FH_LOG(it->second.callbackCoverageComplete ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR,
+               "Runtime",
+               "FUSE callback coverage se=%p replaced=%zu required=%zu complete=%d "
+               "architecture=arm64",
+               session, installed, kRequiredFUSECallbacks,
+               it->second.callbackCoverageComplete ? 1 : 0);
 #endif
     }
     if (it->second.retiring)
@@ -887,8 +888,8 @@ void ResolveUnknownPrimaryRootNodes() {
     if (DebugLoggingEnabled()) {
         logProbe = diagnosticCount.fetch_add(1, std::memory_order_relaxed) < 8;
         if (logProbe)
-            DebugLogPrint(4, "primary root tree probe candidates=%zu sessions=%zu", probes.size(),
-                          SnapshotActiveSessions().size());
+            DebugLogPrint(4, "Runtime", "primary root tree probe candidates=%zu sessions=%zu",
+                          probes.size(), SnapshotActiveSessions().size());
     }
     // AOSP FuseDaemon.cpp::fuse::FromInode(1) reads fuse->root at +0x70.
     // LookupAbsolutePath takes the node tree lock and creates no nodes.
@@ -900,7 +901,7 @@ void ResolveUnknownPrimaryRootNodes() {
         const void* child = rootNode ? lookup(rootNode, absoluteRoot) : nullptr;
         if (logProbe) {
             const void* self = rootNode ? lookup(rootNode, "/storage/emulated") : nullptr;
-            DebugLogPrint(4,
+            DebugLogPrint(4, "Runtime",
                           "primary root tree lookup se=%p userdata=%p root=%p self=%p "
                           "child0=%p",
                           probe.token.se, probe.userdata, rootNode, self, child);
@@ -922,7 +923,7 @@ void ResolveUnknownPrimaryRootNodes() {
                         state->hiddenSubtreeRules.size())) {
                     if (state->rootRefreshNeeded) {
                         state->rootRefreshNeeded = false;
-                        DebugLogPrint(4,
+                        DebugLogPrint(4, "Runtime",
                                       "verified empty primary root Session se=%p "
                                       "generation=%llu; no cached child0 to invalidate",
                                       probe.token.se,
@@ -933,7 +934,8 @@ void ResolveUnknownPrimaryRootNodes() {
         }
         if (child != nullptr && child != rootNode && reinterpret_cast<uintptr_t>(child) > 4096 &&
             (reinterpret_cast<uintptr_t>(child) & (alignof(void*) - 1)) == 0) {
-            DebugLogPrint(4, "learned primary FUSE root from node tree se=%p nodeid=0x%llx",
+            DebugLogPrint(4, "Runtime",
+                          "learned primary FUSE root from node tree se=%p nodeid=0x%llx",
                           probe.token.se,
                           static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(child)));
             RememberTrackedPathForInode(probe.token,
@@ -969,7 +971,7 @@ void RegisterSessionRootPath(SessionToken token, std::string_view sourcePath) {
         rootPath = sourcePath;
     }
     if (rootPath.empty()) {
-        DebugLogPrint(2, "unrecognized FUSE root source se=%p path=%s", token.se,
+        DebugLogPrint(2, "Runtime", "unrecognized FUSE root source se=%p path=%s", token.se,
                       DebugPreview(sourcePath).c_str());
         return;
     }
@@ -979,12 +981,12 @@ void RegisterSessionRootPath(SessionToken token, std::string_view sourcePath) {
     {
         std::lock_guard<std::mutex> lock(state->mutex);
         if (!state->rootPath.empty() && state->rootPath != rootPath) {
-            DebugLogPrint(2, "FUSE root path mismatch se=%p", token.se);
+            DebugLogPrint(2, "Runtime", "FUSE root path mismatch se=%p", token.se);
             return;
         }
         state->rootPath = std::move(rootPath);
-        __android_log_print(ANDROID_LOG_INFO, kLogTag, "FUSE root source se=%p source=%s root=%s",
-                            token.se, DebugPreview(sourcePath).c_str(), state->rootPath.c_str());
+        FH_LOG(ANDROID_LOG_INFO, "Runtime", "FUSE root source se=%p source=%s root=%s", token.se,
+               DebugPreview(sourcePath).c_str(), state->rootPath.c_str());
         if (publicRoot && state->rootIno == 0) {
             // Public volumes expose their visible root directly as FUSE_ROOT_ID.
             state->rootIno = 1;
@@ -1017,8 +1019,8 @@ void RememberEmulatedZeroFromRootDirentplus(SessionToken token, uint64_t parent,
     const auto nodeid = FindEmulatedZeroDirentplusNodeId(std::span<const char>(data, size));
     if (!nodeid)
         return;
-    DebugLogPrint(4, "learned primary FUSE root from readdirplus se=%p nodeid=0x%llx", token.se,
-                  static_cast<unsigned long long>(*nodeid));
+    DebugLogPrint(4, "Runtime", "learned primary FUSE root from readdirplus se=%p nodeid=0x%llx",
+                  token.se, static_cast<unsigned long long>(*nodeid));
     RememberTrackedPathForInode(token, *nodeid, "/storage/emulated/0");
 }
 
@@ -1041,10 +1043,9 @@ void MarkSessionLowlevelCallbacks(SessionToken token, size_t replaced, size_t re
 #else
     found->second.callbackCoverageComplete = found->second.callbackTableVerified;
 #endif
-    __android_log_print(
-        found->second.callbackCoverageComplete ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR, kLogTag,
-        "FUSE callback coverage se=%p replaced=%zu required=%zu complete=%d", token.se, replaced,
-        required, found->second.callbackCoverageComplete ? 1 : 0);
+    FH_LOG(found->second.callbackCoverageComplete ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR, "Runtime",
+           "FUSE callback coverage se=%p replaced=%zu required=%zu complete=%d", token.se, replaced,
+           required, found->second.callbackCoverageComplete ? 1 : 0);
 }
 
 void RequireSessionRootRefresh(SessionToken token) {
@@ -1134,18 +1135,18 @@ bool AllActiveSessionsHaveLowlevelCallbacks() {
                 return false;
             if (!state.callbackCoverageComplete) {
                 state.callbackCoverageComplete = true;
-                __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                                    "FUSE callback coverage se=%p replaced=%zu required=%zu "
-                                    "complete=1 architecture=arm64 session_table=1 rechecked=1",
-                                    se, kRequiredFUSECallbacks, kRequiredFUSECallbacks);
+                FH_LOG(ANDROID_LOG_INFO, "Runtime",
+                       "FUSE callback coverage se=%p replaced=%zu required=%zu "
+                       "complete=1 architecture=arm64 session_table=1 rechecked=1",
+                       se, kRequiredFUSECallbacks, kRequiredFUSECallbacks);
             }
         } else if (!state.callbackCoverageKnown || state.callbackCoverageComplete != covered) {
             state.callbackCoverageKnown = true;
             state.callbackCoverageComplete = covered;
-            __android_log_print(covered ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR, kLogTag,
-                                "FUSE callback coverage se=%p replaced=%zu required=%zu "
-                                "complete=%d architecture=arm64 rechecked=1",
-                                se, installed, kRequiredFUSECallbacks, covered ? 1 : 0);
+            FH_LOG(covered ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR, "Runtime",
+                   "FUSE callback coverage se=%p replaced=%zu required=%zu "
+                   "complete=%d architecture=arm64 rechecked=1",
+                   se, installed, kRequiredFUSECallbacks, covered ? 1 : 0);
         }
 #endif
         if (!state.callbackCoverageComplete)
@@ -1236,12 +1237,11 @@ void RuntimeState::RetireFuseSession(void* session) {
             (current == queue.sessions.end() || current->second.rootProbeReaders == 0))
             break;
         if (queue.cv.wait_for(lock, std::chrono::seconds(1)) == std::cv_status::timeout) {
-            __android_log_print(
-                ANDROID_LOG_WARN, kLogTag,
-                "waiting for FUSE invalidation to exit se=%p waited_ms=%lld", session,
-                static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                           std::chrono::steady_clock::now() - started)
-                                           .count()));
+            FH_LOG(ANDROID_LOG_WARN, "Runtime",
+                   "waiting for FUSE invalidation to exit se=%p waited_ms=%lld", session,
+                   static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                              std::chrono::steady_clock::now() - started)
+                                              .count()));
         }
     }
 }
@@ -1320,10 +1320,10 @@ void BeginHideInvalidationBatch() {
     queue.batch = {};
     queue.batch.epoch = ++queue.currentConfigEpoch;
     queue.configPublicationComplete = false;
-    __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                        "invalidation batch begin epoch=%llu historical_failures=%llu",
-                        static_cast<unsigned long long>(queue.batch.epoch),
-                        static_cast<unsigned long long>(queue.notifyFailures));
+    FH_LOG(ANDROID_LOG_INFO, "Runtime",
+           "invalidation batch begin epoch=%llu historical_failures=%llu",
+           static_cast<unsigned long long>(queue.batch.epoch),
+           static_cast<unsigned long long>(queue.notifyFailures));
 }
 
 void FinishHideConfigPublication() {
@@ -1399,22 +1399,21 @@ bool WaitForHideInvalidation(std::chrono::milliseconds timeout) {
             queue.cv.wait_until(lock, deadline, [&] { return InvalidationQueueIdle(queue); });
         const bool batchOk = queue.batch.epoch == awaitedEpoch && queue.batch.complete();
         if (!idle || !batchOk || queue.sessions.empty()) {
-            __android_log_print(
-                ANDROID_LOG_WARN, kLogTag,
-                "invalidation completion blocked idle=%d pending=%zu overflow=%zu "
-                "running=%p failures=%llu sessions=%zu "
-                "epoch=%llu submitted=%llu completed=%llu compensated=%llu "
-                "rejected=%llu failed=%llu outstanding=%llu inode_overflow=%zu",
-                idle ? 1 : 0, queue.pending.size(), queue.overflowParents.size(),
-                queue.runningSession, static_cast<unsigned long long>(queue.notifyFailures),
-                queue.sessions.size(), static_cast<unsigned long long>(queue.batch.epoch),
-                static_cast<unsigned long long>(queue.batch.submitted),
-                static_cast<unsigned long long>(queue.batch.completed),
-                static_cast<unsigned long long>(queue.batch.compensated),
-                static_cast<unsigned long long>(queue.batch.rejected),
-                static_cast<unsigned long long>(queue.batch.failed),
-                static_cast<unsigned long long>(queue.batch.outstanding),
-                queue.overflowInodes.size());
+            FH_LOG(ANDROID_LOG_WARN, "Runtime",
+                   "invalidation completion blocked idle=%d pending=%zu overflow=%zu "
+                   "running=%p failures=%llu sessions=%zu "
+                   "epoch=%llu submitted=%llu completed=%llu compensated=%llu "
+                   "rejected=%llu failed=%llu outstanding=%llu inode_overflow=%zu",
+                   idle ? 1 : 0, queue.pending.size(), queue.overflowParents.size(),
+                   queue.runningSession, static_cast<unsigned long long>(queue.notifyFailures),
+                   queue.sessions.size(), static_cast<unsigned long long>(queue.batch.epoch),
+                   static_cast<unsigned long long>(queue.batch.submitted),
+                   static_cast<unsigned long long>(queue.batch.completed),
+                   static_cast<unsigned long long>(queue.batch.compensated),
+                   static_cast<unsigned long long>(queue.batch.rejected),
+                   static_cast<unsigned long long>(queue.batch.failed),
+                   static_cast<unsigned long long>(queue.batch.outstanding),
+                   queue.overflowInodes.size());
             return false;
         }
         for (const auto& [se, session] : queue.sessions) {
@@ -1428,13 +1427,12 @@ bool WaitForHideInvalidation(std::chrono::milliseconds timeout) {
     for (const auto& tracking : trackers) {
         std::lock_guard<std::mutex> lock(tracking->mutex);
         if (!TrackingInvalidationComplete(*tracking)) {
-            __android_log_print(ANDROID_LOG_WARN, kLogTag,
-                                "invalidation tracking incomplete root_refresh=%d "
-                                "deferred_entries=%zu deferred_inodes=%zu root_ino=%llu path=%s",
-                                tracking->rootRefreshNeeded ? 1 : 0, tracking->deferredEntryCount,
-                                tracking->deferredInodes.size(),
-                                static_cast<unsigned long long>(tracking->rootIno),
-                                tracking->rootPath.c_str());
+            FH_LOG(ANDROID_LOG_WARN, "Runtime",
+                   "invalidation tracking incomplete root_refresh=%d "
+                   "deferred_entries=%zu deferred_inodes=%zu root_ino=%llu path=%s",
+                   tracking->rootRefreshNeeded ? 1 : 0, tracking->deferredEntryCount,
+                   tracking->deferredInodes.size(),
+                   static_cast<unsigned long long>(tracking->rootIno), tracking->rootPath.c_str());
             return false;
         }
     }
@@ -1446,16 +1444,16 @@ bool WaitForHideInvalidation(std::chrono::milliseconds timeout) {
             !queue.pending.empty() || !queue.overflowParents.empty() ||
             !queue.overflowInodes.empty() || queue.runningSession)
             return false;
-        __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                            "invalidation batch complete epoch=%llu submitted=%llu completed=%llu "
-                            "compensated=%llu rejected=%llu failed=%llu historical_failures=%llu",
-                            static_cast<unsigned long long>(queue.batch.epoch),
-                            static_cast<unsigned long long>(queue.batch.submitted),
-                            static_cast<unsigned long long>(queue.batch.completed),
-                            static_cast<unsigned long long>(queue.batch.compensated),
-                            static_cast<unsigned long long>(queue.batch.rejected),
-                            static_cast<unsigned long long>(queue.batch.failed),
-                            static_cast<unsigned long long>(queue.notifyFailures));
+        FH_LOG(ANDROID_LOG_INFO, "Runtime",
+               "invalidation batch complete epoch=%llu submitted=%llu completed=%llu "
+               "compensated=%llu rejected=%llu failed=%llu historical_failures=%llu",
+               static_cast<unsigned long long>(queue.batch.epoch),
+               static_cast<unsigned long long>(queue.batch.submitted),
+               static_cast<unsigned long long>(queue.batch.completed),
+               static_cast<unsigned long long>(queue.batch.compensated),
+               static_cast<unsigned long long>(queue.batch.rejected),
+               static_cast<unsigned long long>(queue.batch.failed),
+               static_cast<unsigned long long>(queue.notifyFailures));
     }
     return true;
 }
@@ -1484,7 +1482,8 @@ void RuntimeState::ScheduleSpecificEntryInvalidation(uint64_t parent, std::strin
                  state->deferredEntryCount < kMaxDeferredEntries)) {
                 state->deferredEntryCount += it->second.emplace(name).second ? 1 : 0;
             } else {
-                DebugLogPrint(2, "deferred entry invalidation capacity reached se=%p", token.se);
+                DebugLogPrint(2, "Runtime", "deferred entry invalidation capacity reached se=%p",
+                              token.se);
             }
         }
         return;
@@ -1514,15 +1513,16 @@ void ScheduleHiddenInodeInvalidation(SessionToken token, uint64_t ino, bool conf
             state->rootRefreshNeeded = true;
             if (state->deferredInodes.size() < 4096 || state->deferredInodes.contains(ino)) {
                 if (state->deferredInodes.insert(ino).second && state->deferredInodes.size() <= 4) {
-                    __android_log_print(ANDROID_LOG_WARN, kLogTag,
-                                        "deferred unknown inode se=%p ino=0x%llx lookup=%d "
-                                        "root_lookup=%d getattr=%d root=%s",
-                                        token.se, static_cast<unsigned long long>(ino),
-                                        gInPfLookup ? 1 : 0, gTrackRootHiddenLookup ? 1 : 0,
-                                        gInPfGetattr ? 1 : 0, state->rootPath.c_str());
+                    FH_LOG(ANDROID_LOG_WARN, "Runtime",
+                           "deferred unknown inode se=%p ino=0x%llx lookup=%d "
+                           "root_lookup=%d getattr=%d root=%s",
+                           token.se, static_cast<unsigned long long>(ino), gInPfLookup ? 1 : 0,
+                           gTrackRootHiddenLookup ? 1 : 0, gInPfGetattr ? 1 : 0,
+                           state->rootPath.c_str());
                 }
             } else
-                DebugLogPrint(2, "deferred inode invalidation capacity reached se=%p", token.se);
+                DebugLogPrint(2, "Runtime", "deferred inode invalidation capacity reached se=%p",
+                              token.se);
         }
         return;
     }
@@ -1621,7 +1621,7 @@ HiddenNamedTargetKind ClassifyHiddenNamedTarget(uint32_t uid, uint64_t parent, c
             static std::atomic<int> sampled{0};
             if (mismatch || ShouldDebugLogLimited(sampled, 96)) {
                 DebugLogPrint(
-                    mismatch ? 5 : 4,
+                    mismatch ? 5 : 4, "Runtime",
                     "hide-diag named uid=%u source=tracked_parent parent=0x%llx root=0x%llx "
                     "parent_path=%s name=%s child_path_hidden=%d mismatch=%d",
                     static_cast<unsigned>(uid), static_cast<unsigned long long>(parent),
@@ -1637,7 +1637,8 @@ HiddenNamedTargetKind ClassifyHiddenNamedTarget(uint32_t uid, uint64_t parent, c
         if (DebugLoggingEnabled()) {
             static std::atomic<int> sampled{0};
             if (ShouldDebugLogLimited(sampled, 96)) {
-                DebugLogPrint(4, "hide-diag named uid=%u source=root_entry parent=0x%llx name=%s",
+                DebugLogPrint(4, "Runtime",
+                              "hide-diag named uid=%u source=root_entry parent=0x%llx name=%s",
                               static_cast<unsigned>(uid), static_cast<unsigned long long>(parent),
                               DebugPreview(name).c_str());
             }
@@ -1650,7 +1651,7 @@ HiddenNamedTargetKind ClassifyHiddenNamedTarget(uint32_t uid, uint64_t parent, c
             static std::atomic<int> sampled{0};
             if (ShouldDebugLogLimited(sampled, 96)) {
                 const auto parentPath = LookupTrackedPathForInode(parent);
-                DebugLogPrint(4,
+                DebugLogPrint(4, "Runtime",
                               "hide-diag named uid=%u source=tracked_path kind=%d parent=0x%llx "
                               "parent_path=%s name=%s",
                               static_cast<unsigned>(uid), static_cast<int>(*trackedPathKind),
@@ -1670,7 +1671,7 @@ bool ReplyHiddenNamedTargetError(fuse_req_t req, const char* opName, HiddenNamed
         return false;
     }
     const int err = kind == HiddenNamedTargetKind::Root ? rootErr : descendantErr;
-    DebugLogPrint(4, "%s hide named target err=%d root=%d", opName, err,
+    DebugLogPrint(4, "Runtime", "%s hide named target err=%d root=%d", opName, err,
                   kind == HiddenNamedTargetKind::Root ? 1 : 0);
     if (ReplyErrorBridge::Reply(req, err, opName).has_value()) {
         return true;
@@ -1697,9 +1698,8 @@ void LogErrnoRemapEvent(const char* source, fuse_req_t req, uint32_t uid, int fr
     if (!ShouldLogLimited(gErrnoRemapLogCount, 24)) {
         return;
     }
-    __android_log_print(4, kLogTag, "errno remap source=%s req=%p unique=%lu uid=%u from=%d to=%d",
-                        source, req, req ? (unsigned long)req->unique : 0UL,
-                        static_cast<unsigned>(uid), fromErr, toErr);
+    FH_LOG(4, "Runtime", "errno remap source=%s req=%p unique=%lu uid=%u from=%d to=%d", source,
+           req, req ? (unsigned long)req->unique : 0UL, static_cast<unsigned>(uid), fromErr, toErr);
 }
 
 }  // namespace
@@ -1722,8 +1722,8 @@ void ArmHiddenErrorRemap(fuse_req_t req, int err, const char* opName) {
             state.pendingCount = std::min<uint32_t>(state.pendingCount + 1, 8);
         }
     }
-    DebugLogPrint(4, "%s arm hidden errno remap req=%p unique=%lu baseline=%d", opName, req,
-                  req ? (unsigned long)req->unique : 0UL, err);
+    DebugLogPrint(4, "Runtime", "%s arm hidden errno remap req=%p unique=%lu baseline=%d", opName,
+                  req, req ? (unsigned long)req->unique : 0UL, err);
 }
 
 void ArmHiddenCreateLeakRemap(fuse_req_t req, const char* opName) {
@@ -1741,7 +1741,7 @@ void ArmHiddenCreateLeakRemap(fuse_req_t req, const char* opName) {
         state.expiresAt = std::chrono::steady_clock::now() + std::chrono::seconds(2);
         state.pendingCount = std::min<uint32_t>(state.pendingCount + 1, 8);
     }
-    DebugLogPrint(4, "%s arm create leak remap uid=%u baseline=%d", opName,
+    DebugLogPrint(4, "Runtime", "%s arm create leak remap uid=%u baseline=%d", opName,
                   static_cast<unsigned>(uid), EPERM);
 }
 
@@ -1757,8 +1757,8 @@ int MaybeRewriteHiddenLeakErrno(fuse_req_t req, int err, const char* caller) {
         gPendingHiddenErrno = 0;
 
         if (err != baselineErr) {
-            DebugLogPrint(4, "%s remap leaked errno req=%p unique=%lu from=%d to=%d", caller, req,
-                          (unsigned long)req->unique, err, baselineErr);
+            DebugLogPrint(4, "Runtime", "%s remap leaked errno req=%p unique=%lu from=%d to=%d",
+                          caller, req, (unsigned long)req->unique, err, baselineErr);
             LogErrnoRemapEvent("req", req, RuntimeState::ReqUid(req), err, baselineErr);
             return baselineErr;
         }
@@ -1795,7 +1795,7 @@ int MaybeRewriteHiddenLeakErrno(fuse_req_t req, int err, const char* caller) {
     }
 
     if (uidBaselineErr > 0 && uidBaselineErr != err) {
-        DebugLogPrint(4, "%s remap leaked errno by uid=%u from=%d to=%d", caller,
+        DebugLogPrint(4, "Runtime", "%s remap leaked errno by uid=%u from=%d to=%d", caller,
                       static_cast<unsigned>(uid), err, uidBaselineErr);
         LogErrnoRemapEvent("uid", req, uid, err, uidBaselineErr);
         return uidBaselineErr;
@@ -1825,7 +1825,7 @@ extern "C" bool WrappedShouldNotCache(void* fuse, AbiStringParam pathArg) {
     const auto anyPackageRule = RuleForAnyPackage();
     if (anyPackageRule != nullptr && MayParticipateInHidePolicy(path, anyPackageRule.get()) &&
         HiddenPathPolicy::IsAnyHiddenSubtreePath(*anyPackageRule, path)) {
-        DebugLogPrint(4, "force uncached subtree path=%s", DebugPreview(path).c_str());
+        DebugLogPrint(4, "Runtime", "force uncached subtree path=%s", DebugPreview(path).c_str());
         return true;
     }
     const auto fn = gOriginalShouldNotCache.get();
@@ -1851,10 +1851,10 @@ void RememberRootParentInode(uint64_t ino, const char* reason) {
         std::lock_guard<std::mutex> lock(state->mutex);
         if (state->rootIno == 0) {
             state->rootIno = ino;
-            DebugLogPrint(4, "record root parent se=%p ino=%s reason=%s", CurrentSessionToken().se,
-                          InodePath(ino).c_str(), reason);
+            DebugLogPrint(4, "Runtime", "record root parent se=%p ino=%s reason=%s",
+                          CurrentSessionToken().se, InodePath(ino).c_str(), reason);
         } else if (state->rootIno != ino) {
-            DebugLogPrint(2, "root parent mismatch se=%p old=%s new=%s reason=%s",
+            DebugLogPrint(2, "Runtime", "root parent mismatch se=%p old=%s new=%s reason=%s",
                           CurrentSessionToken().se, InodePath(state->rootIno).c_str(),
                           InodePath(ino).c_str(), reason);
         }
@@ -1895,7 +1895,7 @@ bool IsTrackedHiddenSubtreeInode(uint32_t uid, uint64_t ino) {
         if (path != state->inodeToPath.end() && state->authoritativePathInodes.contains(ino) &&
             !HiddenPathPolicy::IsAnyHiddenSubtreePath(*rule, path->second)) {
             if (DebugLoggingEnabled()) {
-                DebugLogPrint(5, "hide-diag reject_stale_mark uid=%u ino=0x%llx path=%s",
+                DebugLogPrint(5, "Runtime", "hide-diag reject_stale_mark uid=%u ino=0x%llx path=%s",
                               static_cast<unsigned>(uid), static_cast<unsigned long long>(ino),
                               DebugPreview(path->second).c_str());
             }
@@ -1916,7 +1916,8 @@ bool TrackHiddenSubtreeInode(uint32_t uid, uint64_t ino) {
         if (known != state->inodeToPath.end() && state->authoritativePathInodes.contains(ino) &&
             !HiddenPathPolicy::IsAnyHiddenSubtreePath(*rule, known->second)) {
             if (DebugLoggingEnabled()) {
-                DebugLogPrint(5, "hide-diag refuse_mark_visible uid=%u ino=0x%llx path=%s",
+                DebugLogPrint(5, "Runtime",
+                              "hide-diag refuse_mark_visible uid=%u ino=0x%llx path=%s",
                               static_cast<unsigned>(uid), static_cast<unsigned long long>(ino),
                               DebugPreview(known->second).c_str());
             }
@@ -1939,7 +1940,7 @@ bool TrackHiddenSubtreeInode(uint32_t uid, uint64_t ino) {
         static std::atomic<int> sampled{0};
         if (mismatch || ShouldDebugLogLimited(sampled, 128)) {
             DebugLogPrint(
-                mismatch ? 5 : 4,
+                mismatch ? 5 : 4, "Runtime",
                 "hide-diag inode_mark uid=%u ino=0x%llx path=%s path_hidden=%d mismatch=%d",
                 static_cast<unsigned>(uid), static_cast<unsigned long long>(ino),
                 path ? DebugPreview(*path).c_str() : "(unknown)", pathHidden ? 1 : 0,
@@ -1976,7 +1977,7 @@ bool RemoveTrackedHiddenSubtreeInode(uint32_t uid, uint64_t ino) {
             static std::atomic<int> sampled{0};
             if (ShouldDebugLogLimited(sampled, 128)) {
                 const auto path = LookupTrackedPathForInode(ino);
-                DebugLogPrint(4, "hide-diag inode_unmark uid=%u ino=0x%llx path=%s",
+                DebugLogPrint(4, "Runtime", "hide-diag inode_unmark uid=%u ino=0x%llx path=%s",
                               static_cast<unsigned>(uid), static_cast<unsigned long long>(ino),
                               path ? DebugPreview(*path).c_str() : "(unknown)");
             }
@@ -2061,8 +2062,8 @@ void RememberTrackedPathForInode(SessionToken token, uint64_t ino, std::string_v
                 state->rootPath.assign(path);
                 refresh = std::exchange(state->rootRefreshNeeded, false);
             } else {
-                DebugLogPrint(2, "visible root inode mismatch se=%p old=%s new=%s", token.se,
-                              InodePath(state->rootIno).c_str(), InodePath(ino).c_str());
+                DebugLogPrint(2, "Runtime", "visible root inode mismatch se=%p old=%s new=%s",
+                              token.se, InodePath(state->rootIno).c_str(), InodePath(ino).c_str());
             }
         }
         const bool alreadyTracked = state->inodeToPath.contains(ino);
@@ -2119,7 +2120,7 @@ void RememberTrackedPathForInode(SessionToken token, uint64_t ino, std::string_v
                                 prunedMarks != 0 || prunedRecent != 0;
         static std::atomic<int> sampled{0};
         if (noteworthy || (authoritative && ShouldDebugLogLimited(sampled, 96))) {
-            DebugLogPrint(noteworthy ? 5 : 4,
+            DebugLogPrint(noteworthy ? 5 : 4, "Runtime",
                           "hide-diag inode_path ino=0x%llx source=%s action=%d old=%s new=%s "
                           "pruned_marks=%zu pruned_recent=%zu evicted=%zu ignored_visible=%d",
                           static_cast<unsigned long long>(ino),
@@ -2175,9 +2176,10 @@ void ForgetTrackedInode(SessionToken token, uint64_t ino, const char* reason) {
         if (removed || marked || recent) {
             static std::atomic<int> sampled{0};
             if (marked || recent || ShouldDebugLogLimited(sampled, 96)) {
-                DebugLogPrint(
-                    4, "hide-diag forget ino=0x%llx reason=%s path=%zu marks=%zu recent=%zu",
-                    static_cast<unsigned long long>(ino), reason, removed, marked, recent);
+                DebugLogPrint(4, "Runtime",
+                              "hide-diag forget ino=0x%llx reason=%s path=%zu marks=%zu recent=%zu",
+                              static_cast<unsigned long long>(ino), reason, removed, marked,
+                              recent);
             }
         }
     }
@@ -2204,7 +2206,8 @@ void ForgetTrackedPathSubtree(SessionToken token, std::string_view prefix, const
     if (DebugLoggingEnabled()) {
         if (removed || marked || recent) {
             DebugLogPrint(
-                4, "hide-diag invalidate_paths reason=%s prefix=%s nodes=%zu marks=%zu recent=%zu",
+                4, "Runtime",
+                "hide-diag invalidate_paths reason=%s prefix=%s nodes=%zu marks=%zu recent=%zu",
                 reason, DebugPreview(prefix).c_str(), removed, marked, recent);
         }
     }
@@ -2336,11 +2339,12 @@ bool ReconcileTrackedRename(SessionToken token, uint64_t sourceParent, std::stri
     }
     if (DebugLoggingEnabled()) {
         for (const auto& entry : samples) {
-            DebugLogPrint(4, "hide-diag rename_node ino=0x%llx pruned_marks=%zu old=%s new=%s",
+            DebugLogPrint(4, "Runtime",
+                          "hide-diag rename_node ino=0x%llx pruned_marks=%zu old=%s new=%s",
                           static_cast<unsigned long long>(entry.ino), entry.count,
                           DebugPreview(entry.oldPath).c_str(), DebugPreview(entry.newPath).c_str());
         }
-        DebugLogPrint(applied ? 4 : 5,
+        DebugLogPrint(applied ? 4 : 5, "Runtime",
                       "hide-diag rename_migrate applied=%d source_parent=0x%llx "
                       "target_parent=0x%llx source=%s destination=%s moved=%zu "
                       "replaced=%zu removed_marks=%zu recent=%zu rule_snapshot_current=%d",
@@ -2488,7 +2492,7 @@ void NoteHiddenSubtreePathForCache(uint32_t uid, std::string_view path) {
         }
         gTrackHiddenSubtreeLookup = true;
         if (TrackHiddenSubtreeInode(uid, gCurrentLookupParentInode)) {
-            DebugLogPrint(4, "track hidden lookup parent=%s path=%s",
+            DebugLogPrint(4, "Runtime", "track hidden lookup parent=%s path=%s",
                           InodePath(gCurrentLookupParentInode).c_str(), DebugPreview(path).c_str());
             if (!coveredByRoot)
                 RuntimeState::ScheduleHiddenInodeInvalidation(gCurrentLookupParentInode);
@@ -2498,7 +2502,7 @@ void NoteHiddenSubtreePathForCache(uint32_t uid, std::string_view path) {
     if (gInPfGetattr && gPfGetattrIno != 0) {
         gZeroAttrCacheForCurrentGetattr = true;
         if (TrackHiddenSubtreeInode(uid, gPfGetattrIno)) {
-            DebugLogPrint(4, "track hidden getattr ino=%s path=%s",
+            DebugLogPrint(4, "Runtime", "track hidden getattr ino=%s path=%s",
                           InodePath(gPfGetattrIno).c_str(), DebugPreview(path).c_str());
             if (!coveredByRoot)
                 RuntimeState::ScheduleHiddenInodeInvalidation(gPfGetattrIno);

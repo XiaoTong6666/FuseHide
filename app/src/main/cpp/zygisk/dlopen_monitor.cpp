@@ -15,7 +15,6 @@
 #include "dlopen_monitor.hpp"
 
 #include <android/dlext.h>
-#include <android/log.h>
 #include <dlfcn.h>
 #include <jni.h>
 #include <link.h>
@@ -32,7 +31,7 @@
 #include "dex_loader.hpp"
 #include "native_hook_adapter.hpp"
 #include "fusehide/runtime/library_monitor.hpp"
-#include "zygisk_log.hpp"
+#include "fusehide/logging.hpp"
 
 // module.cpp provides these process-local values.
 extern JavaVM* gVm;
@@ -40,7 +39,6 @@ extern void* gFuseHideHandle;
 
 namespace {
 
-constexpr char kLogTag[] = "FuseHide";
 constexpr char kFuseHideMarker[] = "libfusehide.so";
 
 using LoaderDlopen = void* (*)(const char*, int, const void*);
@@ -128,8 +126,7 @@ void* InitializeJavaWorker(void*) {
     JNIEnv* env = nullptr;
     if (gVm == nullptr || gVm->AttachCurrentThread(&env, nullptr) != JNI_OK || env == nullptr) {
         gJavaInitState.store(JavaInitState::kFailed, std::memory_order_release);
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "failed to attach Java initialization worker");
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "failed to attach Java initialization worker");
         return nullptr;
     }
     struct Detach {
@@ -139,8 +136,7 @@ void* InitializeJavaWorker(void*) {
     } detach;
     if (!RegisterAllNativeMethods(env)) {
         gJavaInitState.store(JavaInitState::kFailed, std::memory_order_release);
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "Java bridge unavailable; status/config not verified");
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "Java bridge unavailable; status/config not verified");
         return nullptr;
     }
     gJavaInitState.store(JavaInitState::kBridgeReady, std::memory_order_release);
@@ -151,12 +147,12 @@ void* InitializeJavaWorker(void*) {
                 // Java schedules receiver registration on the main looper.
                 // Dispatch does not certify runtime/config/session coverage.
                 gJavaInitState.store(JavaInitState::kEntryDispatched, std::memory_order_release);
-                __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                                    "Java entry dispatched after %d attempts", attempt);
+                FH_LOG(ANDROID_LOG_INFO, "Zygisk", "Java entry dispatched after %d attempts",
+                       attempt);
                 return nullptr;
             case JavaStartResult::kFailed:
                 gJavaInitState.store(JavaInitState::kFailed, std::memory_order_release);
-                __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Java entry initialization failed");
+                FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "Java entry initialization failed");
                 return nullptr;
             case JavaStartResult::kApplicationNotReady:
                 break;
@@ -165,8 +161,7 @@ void* InitializeJavaWorker(void*) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
     gJavaInitState.store(JavaInitState::kFailed, std::memory_order_release);
-    __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                        "timed out waiting for MediaProvider Application");
+    FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "timed out waiting for MediaProvider Application");
     return nullptr;
 }
 
@@ -192,13 +187,13 @@ void StartJavaInitializationWorker() {
     }
     if (error != 0) {
         gJavaInitState.store(JavaInitState::kFailed, std::memory_order_release);
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "cannot start Java worker: %d", error);
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "cannot start Java worker: %d", error);
     }
 }
 
 void InitFuseHideOnFuseLoaded(const char* loadedLibrary, void* loadedHandle, LoadSource source) {
     if (gFuseHideHandle == nullptr) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "preloaded libfusehide.so is unavailable");
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "preloaded libfusehide.so is unavailable");
         return;
     }
 
@@ -208,16 +203,15 @@ void InitFuseHideOnFuseLoaded(const char* loadedLibrary, void* loadedHandle, Loa
         return;
     }
 
-    __android_log_print(ANDROID_LOG_INFO, kLogTag, "target observed source=%s intercepted_loads=%u",
-                        source == LoadSource::kLoaderReturn ? "loader-return" : "observer",
-                        gTargetLoadsInFlight.load(std::memory_order_acquire));
+    FH_LOG(ANDROID_LOG_INFO, "Zygisk", "target observed source=%s intercepted_loads=%u",
+           source == LoadSource::kLoaderReturn ? "loader-return" : "observer",
+           gTargetLoadsInFlight.load(std::memory_order_acquire));
 
     if (HasOtherFuseHideRuntime()) {
         gFuseHideInitState.store(FuseHideInitState::kSkippedForNativeFramework,
                                  std::memory_order_release);
-        __android_log_print(
-            ANDROID_LOG_INFO, kLogTag,
-            "another libfusehide.so instance is loaded; skip Zygisk initialization");
+        FH_LOG(ANDROID_LOG_INFO, "Zygisk",
+               "another libfusehide.so instance is loaded; skip Zygisk initialization");
         return;
     }
 
@@ -227,7 +221,7 @@ void InitFuseHideOnFuseLoaded(const char* loadedLibrary, void* loadedHandle, Loa
     auto nativeInitStrict = reinterpret_cast<NativeInit>(dlsym(gFuseHideHandle, "native_init_v3"));
     auto nativeInit = reinterpret_cast<NativeInit>(dlsym(gFuseHideHandle, "native_init"));
     if (nativeInitStrict == nullptr && nativeInit == nullptr) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "native_init not found in libfusehide.so");
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "native_init not found in libfusehide.so");
         gFuseHideInitState.store(FuseHideInitState::kNativeFailed, std::memory_order_release);
         return;
     }
@@ -242,7 +236,7 @@ void InitFuseHideOnFuseLoaded(const char* loadedLibrary, void* loadedHandle, Loa
     }
     auto postNativeInit = reinterpret_cast<PostNativeInit>(postInitAddress);
     if (postNativeInit == nullptr) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "native_init returned null");
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "native_init returned null");
         gFuseHideInitState.store(FuseHideInitState::kNativeFailed, std::memory_order_release);
         return;
     }
@@ -253,8 +247,8 @@ void InitFuseHideOnFuseLoaded(const char* loadedLibrary, void* loadedHandle, Loa
     }
     gFuseHideInitState.store(FuseHideInitState::kNativeCallbackCompleted,
                              std::memory_order_release);
-    __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                        "native initialization callback completed after %s", loadedLibrary);
+    FH_LOG(ANDROID_LOG_INFO, "Zygisk", "native initialization callback completed after %s",
+           loadedLibrary);
     StartJavaInitializationWorker();
 }
 
@@ -271,7 +265,7 @@ void MaybeInitAfterLoad(const char* name, void* handle) {
     const auto original =
         reinterpret_cast<LoaderDlopen>(gOriginalLoaderDlopen.load(std::memory_order_acquire));
     if (original == nullptr) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "loader dlopen callback without backup");
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "loader dlopen callback without backup");
         return nullptr;
     }
     const TargetLoadScope load(name);
@@ -286,7 +280,7 @@ void MaybeInitAfterLoad(const char* name, void* handle) {
     const auto original =
         reinterpret_cast<LoaderDlopenExt>(gOriginalLoaderDlopenExt.load(std::memory_order_acquire));
     if (original == nullptr) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "loader ext callback without backup");
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "loader ext callback without backup");
         return nullptr;
     }
     const TargetLoadScope load(name);
@@ -300,7 +294,7 @@ void StartFuseJniObserver() {
     const auto start =
         reinterpret_cast<StartObserver>(dlsym(gFuseHideHandle, "fusehide_start_library_observer"));
     if (!start) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "shared library observer unavailable");
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "shared library observer unavailable");
         return;
     }
     // This DSO stays resident in the target process. The common observer and
@@ -329,8 +323,7 @@ bool InstallEarlyDlopenGotMonitor() {
     const auto installer = reinterpret_cast<Installer>(
         dlsym(gFuseHideHandle, "FuseHideInstallEarlyCallerAwareLoaderGotHook"));
     if (!installer) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "early loader GOT installer export missing");
+        FH_LOG(ANDROID_LOG_ERROR, "Zygisk", "early loader GOT installer export missing");
         return false;
     }
     const bool ext =
@@ -339,14 +332,14 @@ bool InstallEarlyDlopenGotMonitor() {
     const bool plain = installer("__loader_dlopen", reinterpret_cast<void*>(+HookedLoaderDlopen),
                                  &gOriginalLoaderDlopen);
     if (!ext || !plain) {
-        __android_log_print(ANDROID_LOG_WARN, kLogTag,
-                            "early caller-aware GOT coverage partial: ext=%d dlopen=%d; observer "
-                            "remains available",
-                            ext, plain);
+        FH_LOG(ANDROID_LOG_WARN, "Zygisk",
+               "early caller-aware GOT coverage partial: ext=%d dlopen=%d; observer "
+               "remains available",
+               ext, plain);
         return false;
     }
-    __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                        "early loader GOT interceptor ready before app specialization");
+    FH_LOG(ANDROID_LOG_INFO, "Zygisk",
+           "early loader GOT interceptor ready before app specialization");
     return true;
 #else
     return false;

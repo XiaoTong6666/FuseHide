@@ -102,6 +102,7 @@ if(ANDROID_ABI STREQUAL "arm64-v8a")
     set(NearBranch ON CACHE BOOL "Require available ARM64 near trampoline backend" FORCE)
 endif()
 add_subdirectory(third_party/Dobby)
+target_compile_definitions(dobby PRIVATE ANDROID_LOG_TAG="FuseHide" DOBBY_LOG_COMPONENT="Dobby")
 
 add_library(
     zygisk

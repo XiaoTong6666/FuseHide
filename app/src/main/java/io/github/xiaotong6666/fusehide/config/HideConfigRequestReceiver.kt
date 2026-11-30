@@ -22,7 +22,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Process
-import android.util.Log
+import io.github.xiaotong6666.fusehide.util.Logger
+
+private val LOGGER = Logger("Config")
 
 private val allowedConfigRequestPackages = setOf(
     HideConfigStore.PACKAGE_MEDIA,
@@ -43,21 +45,18 @@ class HideConfigRequestReceiver : BroadcastReceiver() {
         }
         val replyPendingIntent = intent.getReplyPendingIntent()
         if (replyPendingIntent == null || !isTrustedRequester(context, replyPendingIntent)) {
-            Log.e(
-                "FuseHide",
-                "reject hide config request creatorPackage=${replyPendingIntent?.creatorPackage} creatorUid=${replyPendingIntent?.creatorUid}",
-            )
+            LOGGER.e("reject hide config request creatorPackage=${replyPendingIntent?.creatorPackage} creatorUid=${replyPendingIntent?.creatorUid}")
             return
         }
 
         val queryToken = intent.getStringExtra(HideConfigStore.EXTRA_QUERY_TOKEN)
         if (queryToken.isNullOrEmpty()) {
-            Log.e("FuseHide", "hide config request missing query token")
+            LOGGER.e("hide config request missing query token")
             return
         }
         val config = HideConfigStore.loadSavedConfigOrNull(context)
         if (config == null) {
-            Log.e("FuseHide", "hide config request ignored because no saved app config exists")
+            LOGGER.e("hide config request ignored because no saved app config exists")
             return
         }
 
@@ -67,12 +66,9 @@ class HideConfigRequestReceiver : BroadcastReceiver() {
             .putExtra(HideConfigStore.EXTRA_RELOAD_TOKEN, HideConfigStore.savedReloadToken(context))
         try {
             replyPendingIntent.send(context, 0, response)
-            Log.d(
-                "FuseHide",
-                "served hide config request creatorPackage=${replyPendingIntent.creatorPackage} queryToken=$queryToken",
-            )
+            LOGGER.d("served hide config request creatorPackage=${replyPendingIntent.creatorPackage} queryToken=$queryToken")
         } catch (e: PendingIntent.CanceledException) {
-            Log.e("FuseHide", "hide config reply pending intent was canceled", e)
+            LOGGER.e("hide config reply pending intent was canceled", e)
         }
     }
 

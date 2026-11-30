@@ -80,10 +80,10 @@ bool BackfillSessionLowlevelCallbacks(void* session) {
             expected != spec.replacement)
             return false;
     }
-    __android_log_print(ANDROID_LOG_WARN, kLogTag,
-                        "late FUSE callback takeover se=%p replaced=%zu; previous requests "
-                        "may have cached entries",
-                        session, required);
+    FH_LOG(ANDROID_LOG_WARN, "Hook",
+           "late FUSE callback takeover se=%p replaced=%zu; previous requests "
+           "may have cached entries",
+           session, required);
     return true;
 #endif
 }
@@ -144,8 +144,8 @@ void* CreateSessionWithPatchedCallbacks(void* args, const void* ops, size_t opsS
             }
             installed = required;
         } else {
-            __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                                "FUSE Session callback layout incomplete; leaving ops unchanged");
+            FH_LOG(ANDROID_LOG_ERROR, "Hook",
+                   "FUSE Session callback layout incomplete; leaving ops unchanged");
         }
     }
     void* se = invokeOriginal(installed ? patched.data() : ops);
@@ -159,9 +159,8 @@ void* CreateSessionWithPatchedCallbacks(void* args, const void* ops, size_t opsS
             fuseArgs->argv[0]) {
             RegisterSessionRootPath(token, fuseArgs->argv[0]);
         }
-        __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                            "lowlevel callback table se=%p replaced=%zu ops_size=%zu", se,
-                            installed, opsSize);
+        FH_LOG(ANDROID_LOG_INFO, "Hook", "lowlevel callback table se=%p replaced=%zu ops_size=%zu",
+               se, installed, opsSize);
     }
     return se;
 }
@@ -201,9 +200,9 @@ void InstallSessionNewImport(const RuntimeDynamicInfo& dyn, uintptr_t moduleBase
     const auto five = relocationSlots(kSessionNewFiveArgSymbol);
     const SessionNewAbi abi = ResolveSessionNewAbi(four.size(), five.size());
     if (abi == SessionNewAbi::Unsupported) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "Session-new ABI unsupported/ambiguous four_slots=%zu five_slots=%zu",
-                            four.size(), five.size());
+        FH_LOG(ANDROID_LOG_ERROR, "Hook",
+               "Session-new ABI unsupported/ambiguous four_slots=%zu five_slots=%zu", four.size(),
+               five.size());
         return;
     }
     if (abi == SessionNewAbi::FourArgs) {
@@ -217,13 +216,12 @@ void InstallSessionNewImport(const RuntimeDynamicInfo& dyn, uintptr_t moduleBase
                                     &gOriginalFuseSessionNewFive.rawStorage(),
                                     "_fuse_session_new_317 (5 args)");
     }
-    __android_log_print(
-        ANDROID_LOG_INFO, kLogTag, "Session-new import ABI=%d installed=%d",
-        abi == SessionNewAbi::FourArgs ? 4 : 5,
-        (abi == SessionNewAbi::FourArgs ? gOriginalFuseSessionNewFour.get() != nullptr
-                                        : gOriginalFuseSessionNewFive.get() != nullptr)
-            ? 1
-            : 0);
+    FH_LOG(ANDROID_LOG_INFO, "Hook", "Session-new import ABI=%d installed=%d",
+           abi == SessionNewAbi::FourArgs ? 4 : 5,
+           (abi == SessionNewAbi::FourArgs ? gOriginalFuseSessionNewFour.get() != nullptr
+                                           : gOriginalFuseSessionNewFive.get() != nullptr)
+               ? 1
+               : 0);
 }
 
 void InstallLowlevelCallbackFallback(const ModuleInfo& module, const RuntimeDynamicInfo& dyn) {
@@ -274,14 +272,14 @@ void InstallLowlevelCallbackFallback(const ModuleInfo& module, const RuntimeDyna
                                      &gOriginalPfReaddirPostfilter.rawStorage(),
                                      "readdir_postfilter"};
             gLowlevelCallbackCount.store(offsets.size(), std::memory_order_release);
-            __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                                "early Session callback symbols resolved in one ELF mapping");
+            FH_LOG(ANDROID_LOG_INFO, "Hook",
+                   "early Session callback symbols resolved in one ELF mapping");
             InstallSessionNewImport(dyn, module.base);
             return;
         }
     }
-    __android_log_print(ANDROID_LOG_WARN, kLogTag,
-                        "early Session exact symbols incomplete; using conservative resolver");
+    FH_LOG(ANDROID_LOG_WARN, "Hook",
+           "early Session exact symbols incomplete; using conservative resolver");
     const auto plan = ResolveDeviceHookInstallPlan(module);
     size_t count = 0;
     auto add = [&](std::optional<uintptr_t> offset, void* replacement, void** backup,
@@ -316,13 +314,12 @@ void InstallLowlevelCallbackFallback(const ModuleInfo& module, const RuntimeDyna
 
 #if defined(__x86_64__) || defined(__aarch64__)
 void LogEarlySessionHookStatus() {
-    __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                        "early session hook setup complete callbacks=%zu installed=%d",
-                        gLowlevelCallbackCount.load(std::memory_order_acquire),
-                        (gOriginalFuseSessionNewFour.get() != nullptr ||
-                         gOriginalFuseSessionNewFive.get() != nullptr)
-                            ? 1
-                            : 0);
+    FH_LOG(ANDROID_LOG_INFO, "Hook", "early session hook setup complete callbacks=%zu installed=%d",
+           gLowlevelCallbackCount.load(std::memory_order_acquire),
+           (gOriginalFuseSessionNewFour.get() != nullptr ||
+            gOriginalFuseSessionNewFive.get() != nullptr)
+               ? 1
+               : 0);
 }
 #endif
 

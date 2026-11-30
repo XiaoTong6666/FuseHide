@@ -20,16 +20,18 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
-import android.util.Log;
 import io.github.xiaotong6666.fusehide.config.HideConfig;
 import io.github.xiaotong6666.fusehide.config.HideConfigNativeBridge;
 import io.github.xiaotong6666.fusehide.config.HideConfigStore;
 import io.github.xiaotong6666.fusehide.config.PackageHideRule;
+import io.github.xiaotong6666.fusehide.util.Logger;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 final class ConfigReloadHelper {
+    private static final Logger LOGGER = new Logger("Config");
+
     private static final String APP_PACKAGE = io.github.xiaotong6666.fusehide.BuildConfig.APPLICATION_ID;
     private static final long CONFIG_RETRY_DELAY_MS = 15000L;
     private static final int CONFIG_MAX_RETRIES = 8;
@@ -134,7 +136,7 @@ final class ConfigReloadHelper {
             if (request.token == null && !configApplied) {
                 Bundle snapshot = HideConfigStore.loadInjectedProcessSnapshotBundle(appContext);
                 if (applyConfig(request, snapshot)) {
-                    Log.d("FuseHide", "initial config loaded from media snapshot");
+                    LOGGER.d("initial config loaded from media snapshot");
                 }
             }
             Bundle provider = HideConfigStore.loadViaProviderBundle(appContext);
@@ -187,7 +189,7 @@ final class ConfigReloadHelper {
             try {
                 if (HideConfigStore.saveInjectedProcessSnapshot(appContext, config, token)) return true;
             } catch (Exception error) {
-                Log.w("FuseHide", "save injected snapshot attempt=" + (attempt + 1), error);
+                LOGGER.w("save injected snapshot attempt=" + (attempt + 1), error);
             }
         }
         return false;
@@ -205,7 +207,7 @@ final class ConfigReloadHelper {
         if (!same && !applyConfig(request, bundle)) return false;
         boolean persisted = persistSnapshot(request, config, token);
         if (source.equals("broadcast_fallback")) {
-            Log.d("FuseHide", "initial config fallback applied=true");
+            LOGGER.d("initial config fallback applied=true");
         }
         finish(request, true, persisted, persisted ? "initial config applied" : "snapshot save failed", source, false);
         return true;
@@ -246,7 +248,7 @@ final class ConfigReloadHelper {
     }
 
     private void fail(Request request, Throwable th) {
-        Log.e("FuseHide", "config reload failed source=" + request.source, th);
+        LOGGER.e("config reload failed source=" + request.source, th);
         finish(request, false, false, "config reload failed", request.source, false);
     }
 
@@ -261,12 +263,10 @@ final class ConfigReloadHelper {
                 try {
                     sendConfigStatus(appContext, request.token, current && ready, current ? message : "superseded");
                 } catch (Throwable th) {
-                    Log.e("FuseHide", "send config status", th);
+                    LOGGER.e("send config status", th);
                 }
-                Log.d(
-                        "FuseHide",
-                        "config reload source=" + source + " ready=" + (current && ready) + " tokenMatches=" + matches
-                                + " message=" + (current ? message : "superseded"));
+                LOGGER.d("config reload source=" + source + " ready=" + (current && ready) + " tokenMatches=" + matches
+                        + " message=" + (current ? message : "superseded"));
             }
             if (current && applied) {
                 configLoadCompleted = true;
@@ -286,10 +286,8 @@ final class ConfigReloadHelper {
                 scheduleConfigRetry(request.source);
             }
             if (request.token == null) {
-                Log.d(
-                        "FuseHide",
-                        "config reload source=" + request.source + " applied=" + (current && applied) + " persisted="
-                                + (current && ready));
+                LOGGER.d("config reload source=" + request.source + " applied=" + (current && applied) + " persisted="
+                        + (current && ready));
             }
         });
     }
@@ -301,16 +299,14 @@ final class ConfigReloadHelper {
 
     private void scheduleConfigRetry(String source) {
         if (configLoadCompleted || pendingConfigRetryCount >= CONFIG_MAX_RETRIES) {
-            if (!configLoadCompleted) Log.w("FuseHide", "config retry exhausted source=" + source);
+            if (!configLoadCompleted) LOGGER.w("config retry exhausted source=" + source);
             return;
         }
         pendingConfigRetryCount++;
         mainHandler.removeCallbacks(configRetryRunnable);
         mainHandler.postDelayed(configRetryRunnable, CONFIG_RETRY_DELAY_MS);
-        Log.d(
-                "FuseHide",
-                "scheduled config retry source=" + source + " attempt=" + pendingConfigRetryCount + " delayMs="
-                        + CONFIG_RETRY_DELAY_MS);
+        LOGGER.d("scheduled config retry source=" + source + " attempt=" + pendingConfigRetryCount + " delayMs="
+                + CONFIG_RETRY_DELAY_MS);
     }
 
     void startConfigReload(String source) {
@@ -333,7 +329,7 @@ final class ConfigReloadHelper {
                 try {
                     sendConfigStatus(appContext, pending.token, false, "superseded");
                 } catch (Exception error) {
-                    Log.w("FuseHide", "send superseded config status", error);
+                    LOGGER.w("send superseded config status", error);
                 }
             }
             pending = next;
@@ -348,7 +344,7 @@ final class ConfigReloadHelper {
         }
         pendingConfigRetryCount = 0;
         mainHandler.removeCallbacks(configRetryRunnable);
-        Log.d("FuseHide", "system config trigger action=" + action);
+        LOGGER.d("system config trigger action=" + action);
         startConfigReload(action);
     }
 }

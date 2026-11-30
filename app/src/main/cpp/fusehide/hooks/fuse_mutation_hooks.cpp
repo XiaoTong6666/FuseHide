@@ -48,7 +48,7 @@ extern "C" void WrappedPfMkdir(fuse_req_t req, uint64_t parent, const char* name
     const ScopedFuseRequestSession scopedSession(req);
     const uint32_t uid = RuntimeState::ReqUid(req);
     const HiddenNamedTargetKind kind = ClassifyHiddenNamedTarget(uid, parent, name);
-    DebugLogPrint(4,
+    DebugLogPrint(4, "FUSE",
                   "create-trace pf_mkdir uid=%u parent=%s name=%s mode=%o hidden_root=%d "
                   "hidden_desc=%d",
                   static_cast<unsigned>(uid), InodePath(parent).c_str(),
@@ -73,7 +73,7 @@ extern "C" void WrappedPfMknod(fuse_req_t req, uint64_t parent, const char* name
     const ScopedFuseRequestSession scopedSession(req);
     const uint32_t uid = RuntimeState::ReqUid(req);
     const HiddenNamedTargetKind kind = ClassifyHiddenNamedTarget(uid, parent, name);
-    DebugLogPrint(4,
+    DebugLogPrint(4, "FUSE",
                   "create-trace pf_mknod uid=%u parent=%s name=%s mode=%o rdev=%llu hidden_root=%d "
                   "hidden_desc=%d",
                   static_cast<unsigned>(uid), InodePath(parent).c_str(),
@@ -99,7 +99,8 @@ extern "C" void WrappedPfUnlink(fuse_req_t req, uint64_t parent, const char* nam
     const uint32_t uid = RuntimeState::ReqUid(req);
     const HiddenNamedTargetKind kind = ClassifyHiddenNamedTarget(uid, parent, name);
     const auto trackedParentPath = LookupTrackedPathForInode(parent);
-    DebugLogPrint(4, "named-target pf_unlink uid=%u parent=%s tracked_parent=%s name=%s kind=%d",
+    DebugLogPrint(4, "FUSE",
+                  "named-target pf_unlink uid=%u parent=%s tracked_parent=%s name=%s kind=%d",
                   static_cast<unsigned>(uid), InodePath(parent).c_str(),
                   trackedParentPath.has_value() ? DebugPreview(*trackedParentPath).c_str() : "",
                   name ? DebugPreview(name).c_str() : "null", static_cast<int>(kind));
@@ -149,7 +150,7 @@ extern "C" void WrappedPfRename(fuse_req_t req, uint64_t parent, const char* nam
     const auto srcTrackedParentPath = LookupTrackedPathForInode(parent);
     const auto dstTrackedParentPath = LookupTrackedPathForInode(new_parent);
     DebugLogPrint(
-        4,
+        4, "FUSE",
         "named-target pf_rename uid=%u src_parent=%s src_tracked=%s src_name=%s src_kind=%d "
         "dst_parent=%s dst_tracked=%s dst_name=%s dst_kind=%d flags=0x%x",
         static_cast<unsigned>(uid), InodePath(parent).c_str(),
@@ -159,7 +160,7 @@ extern "C" void WrappedPfRename(fuse_req_t req, uint64_t parent, const char* nam
         dstTrackedParentPath.has_value() ? DebugPreview(*dstTrackedParentPath).c_str() : "",
         new_name ? DebugPreview(new_name).c_str() : "null", static_cast<int>(dstKind), flags);
     if (srcKind != HiddenNamedTargetKind::None || dstKind != HiddenNamedTargetKind::None) {
-        DebugLogPrint(4,
+        DebugLogPrint(4, "FUSE",
                       "pf_rename hide named target src_root=%d src_desc=%d dst_root=%d dst_desc=%d "
                       "flags=0x%x",
                       srcKind == HiddenNamedTargetKind::Root ? 1 : 0,
@@ -201,10 +202,10 @@ extern "C" void WrappedPfRename(fuse_req_t req, uint64_t parent, const char* nam
         fn(req, parent, name, new_parent, new_name, flags);
         gActiveRenameTracking = previous;
         if (DebugLoggingEnabled()) {
-            DebugLogPrint(4, "hide-diag rename success=%d reconciled=%d source=%s destination=%s",
-                          tracking.success ? 1 : 0, tracking.reconciled ? 1 : 0,
-                          DebugPreview(tracking.source).c_str(),
-                          DebugPreview(tracking.destination).c_str());
+            DebugLogPrint(
+                4, "FUSE", "hide-diag rename success=%d reconciled=%d source=%s destination=%s",
+                tracking.success ? 1 : 0, tracking.reconciled ? 1 : 0,
+                DebugPreview(tracking.source).c_str(), DebugPreview(tracking.destination).c_str());
         }
     }
 }
@@ -218,7 +219,7 @@ extern "C" void WrappedPfCreate(fuse_req_t req, uint64_t parent, const char* nam
     const uint32_t uid = RuntimeState::ReqUid(req);
     const HiddenNamedTargetKind kind = ClassifyHiddenNamedTarget(uid, parent, name);
     const auto trackedParentPath = LookupTrackedPathForInode(parent);
-    DebugLogPrint(4,
+    DebugLogPrint(4, "FUSE",
                   "create-trace pf_create uid=%u parent=%s tracked_parent=%s name=%s mode=%o fi=%p "
                   "hidden_root=%d hidden_desc=%d kind=%d",
                   static_cast<unsigned>(uid), InodePath(parent).c_str(),

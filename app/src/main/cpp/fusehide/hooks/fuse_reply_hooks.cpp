@@ -43,7 +43,7 @@ void InvalidateFilteredParentChildren(uint32_t uid, std::string_view parentPath,
     }
     const auto parentIno = LookupTrackedInodeForPath(parentPath);
     if (!parentIno.has_value()) {
-        DebugLogPrint(4,
+        DebugLogPrint(4, "FUSE",
                       "skip filtered child invalidation parent=%s names=%zu reason=no_parent_ino",
                       DebugPreview(parentPath).c_str(), removedEntries.size());
         return;
@@ -63,7 +63,7 @@ void InvalidateFilteredParentChildren(uint32_t uid, std::string_view parentPath,
                 HiddenPathPolicy::JoinPathComponent(parentPath, entry.name);
             RememberTrackedPathForInode(entry.ino, childPath);
             if (TrackHiddenSubtreeInode(uid, entry.ino)) {
-                DebugLogPrint(4, "track filtered child inode parent=%s child=%s ino=%s",
+                DebugLogPrint(4, "FUSE", "track filtered child inode parent=%s child=%s ino=%s",
                               DebugPreview(parentPath).c_str(), DebugPreview(entry.name).c_str(),
                               InodePath(entry.ino).c_str());
             }
@@ -71,7 +71,7 @@ void InvalidateFilteredParentChildren(uint32_t uid, std::string_view parentPath,
                 RuntimeState::ScheduleHiddenInodeInvalidation(entry.ino);
         }
     }
-    DebugLogPrint(4, "invalidate filtered children parent=%s ino=%s names=%zu",
+    DebugLogPrint(4, "FUSE", "invalidate filtered children parent=%s ino=%s names=%zu",
                   DebugPreview(parentPath).c_str(), InodePath(*parentIno).c_str(),
                   removedEntries.size());
 }
@@ -82,7 +82,7 @@ extern "C" int WrappedNotifyInvalEntry(void* se, uint64_t parent, const char* na
                                        size_t namelen) {
     const auto fn = gOriginalNotifyInvalEntry.get();
     int ret = fn ? fn(se, parent, name, namelen) : -1;
-    DebugLogPrint(3, "notify_inval_entry: ino=0x%lx name=%s ret=%d", (unsigned long)parent,
+    DebugLogPrint(3, "FUSE", "notify_inval_entry: ino=0x%lx name=%s ret=%d", (unsigned long)parent,
                   name ? DebugPreview(std::string_view(name, namelen)).c_str() : "null", ret);
     return ret;
 }
@@ -93,7 +93,7 @@ extern "C" int WrappedNotifyInvalInode(void* se, uint64_t ino, off_t off, off_t 
     // Device libfuse_jni routes a fallback invalidation path through notify_inval_inode().
     // The callback receives an inode handle, not a verified node object, so only log the rawvalue
     // here.
-    DebugLogPrint(3, "notify_inval_inode: ino=0x%lx name=%s ret=%d", (unsigned long)ino,
+    DebugLogPrint(3, "FUSE", "notify_inval_inode: ino=0x%lx name=%s ret=%d", (unsigned long)ino,
                   ino == 1 ? "(ROOT)" : "", ret);
     return ret;
 }
@@ -129,7 +129,7 @@ extern "C" int WrappedReplyEntry(fuse_req_t req, const struct fuse_entry_param* 
     // sending an irreversible ENOENT to the kernel.
     if (gTrackHiddenSubtreeLookup &&
         !IsTrackedHiddenSubtreeInode(lookupUid, gCurrentLookupParentInode)) {
-        DebugLogPrint(4, "hide-diag drop_stale_lookup uid=%u parent=0x%llx name=%s",
+        DebugLogPrint(4, "FUSE", "hide-diag drop_stale_lookup uid=%u parent=0x%llx name=%s",
                       static_cast<unsigned>(lookupUid),
                       static_cast<unsigned long long>(gCurrentLookupParentInode),
                       DebugPreview(gCurrentLookupName).c_str());
@@ -139,7 +139,7 @@ extern "C" int WrappedReplyEntry(fuse_req_t req, const struct fuse_entry_param* 
         !IsHiddenLookupCacheTarget(
             lookupUid, gCurrentLookupParentInode,
             gCurrentLookupName.empty() ? nullptr : gCurrentLookupName.data())) {
-        DebugLogPrint(4, "hide-diag drop_stale_root_lookup uid=%u parent=0x%llx",
+        DebugLogPrint(4, "FUSE", "hide-diag drop_stale_root_lookup uid=%u parent=0x%llx",
                       static_cast<unsigned>(lookupUid),
                       static_cast<unsigned long long>(gCurrentLookupParentInode));
         gTrackRootHiddenLookup = false;
@@ -179,14 +179,16 @@ extern "C" int WrappedReplyEntry(fuse_req_t req, const struct fuse_entry_param* 
                 parentPath.has_value()) {
                 RememberTrackedPathForInode(gCurrentLookupParentInode, *parentPath);
                 RememberRecentHiddenParentPath(RuntimeState::ReqUid(req), *parentPath);
-                DebugLogPrint(4, "refresh recent hidden parent from hidden lookup uid=%u path=%s",
+                DebugLogPrint(4, "FUSE",
+                              "refresh recent hidden parent from hidden lookup uid=%u path=%s",
                               static_cast<unsigned>(RuntimeState::ReqUid(req)),
                               DebugPreview(*parentPath).c_str());
                 RuntimeState::ScheduleHiddenInodeInvalidation(gCurrentLookupParentInode);
             }
         }
         if (auto ret = ReplyErrorBridge::Reply(req, ENOENT, "fuse_reply_entry"); ret.has_value()) {
-            DebugLogPrint(4, "hide lookup entry uid=%u req=%lu ino=%s root=%d child=%d ret=%d",
+            DebugLogPrint(4, "FUSE",
+                          "hide lookup entry uid=%u req=%lu ino=%s root=%d child=%d ret=%d",
                           static_cast<unsigned>(RuntimeState::ReqUid(req)),
                           req ? (unsigned long)req->unique : 0UL,
                           e != nullptr ? InodePath(e->ino).c_str() : "(null)",
@@ -215,7 +217,7 @@ extern "C" int WrappedReplyEntry(fuse_req_t req, const struct fuse_entry_param* 
         patchedEntry.entry_timeout = 0.0;
         patchedEntry.attr_timeout = 0.0;
         replyEntry = &patchedEntry;
-        DebugLogPrint(4, "disable entry cache req=%lu ino=%s root=%d child=%d",
+        DebugLogPrint(4, "FUSE", "disable entry cache req=%lu ino=%s root=%d child=%d",
                       req ? (unsigned long)req->unique : 0UL, InodePath(e->ino).c_str(),
                       gTrackRootHiddenLookup ? 1 : 0, gTrackHiddenSubtreeLookup ? 1 : 0);
         RuntimeState::ScheduleHiddenEntryInvalidation();
@@ -249,7 +251,7 @@ extern "C" int WrappedReplyEntry(fuse_req_t req, const struct fuse_entry_param* 
             const auto rootPath = LookupTrackedPathForInode(CurrentRootParentInode());
             if (rootPath && IsVisibleRootPath(*rootPath))
                 childPath = HiddenPathPolicy::JoinPathComponent(*rootPath, gCurrentLookupName);
-            DebugLogPrint(4, "infer root child path ino=%s name=%s path=%s",
+            DebugLogPrint(4, "FUSE", "infer root child path ino=%s name=%s path=%s",
                           InodePath(gCurrentLookupParentInode).c_str(),
                           DebugPreview(gCurrentLookupName).c_str(),
                           DebugPreview(*childPath).c_str());
@@ -273,13 +275,13 @@ extern "C" int WrappedReplyEntry(fuse_req_t req, const struct fuse_entry_param* 
                 RuntimeState::ScheduleSpecificEntryInvalidation(gCurrentLookupParentInode,
                                                                 gCurrentLookupName);
                 RuntimeState::ScheduleHiddenInodeInvalidation(e->ino);
-                DebugLogPrint(4, "force uncached exact hidden target uid=%u path=%s ino=%s",
+                DebugLogPrint(4, "FUSE", "force uncached exact hidden target uid=%u path=%s ino=%s",
                               static_cast<unsigned>(uid), DebugPreview(*childPath).c_str(),
                               InodePath(e->ino).c_str());
             }
             if (fusehide::IsParentOfExactHiddenTargetPath(uid, *childPath)) {
                 RememberRecentHiddenParentPath(uid, *childPath);
-                DebugLogPrint(4, "remember recent hidden parent uid=%u path=%s",
+                DebugLogPrint(4, "FUSE", "remember recent hidden parent uid=%u path=%s",
                               static_cast<unsigned>(uid), DebugPreview(*childPath).c_str());
             }
         }
@@ -289,7 +291,7 @@ extern "C" int WrappedReplyEntry(fuse_req_t req, const struct fuse_entry_param* 
         patchedEntry.entry_timeout = 0.0;
         patchedEntry.attr_timeout = 0.0;
         replyEntry = &patchedEntry;
-        DebugLogPrint(4, "disable entry cache req=%lu ino=%s root=%d child=%d exact=%d",
+        DebugLogPrint(4, "FUSE", "disable entry cache req=%lu ino=%s root=%d child=%d exact=%d",
                       req ? (unsigned long)req->unique : 0UL, InodePath(e->ino).c_str(),
                       gTrackRootHiddenLookup ? 1 : 0, gTrackHiddenSubtreeLookup ? 1 : 0,
                       exactHiddenTargetReplyEntry ? 1 : 0);
@@ -306,7 +308,7 @@ extern "C" int WrappedReplyEntry(fuse_req_t req, const struct fuse_entry_param* 
         replyEntry != nullptr ? (unsigned long)replyEntry->backing_action : 0UL;
     const unsigned long replyBackingFd =
         replyEntry != nullptr ? (unsigned long)replyEntry->backing_fd : 0UL;
-    DebugLogPrint(3,
+    DebugLogPrint(3, "FUSE",
                   "fuse_reply_entry: req=%lu ino=%s timeout=%.2le attr_timeout=%.2le bpf_fd=%lu "
                   "bpf_action=%lu backing_action=%lu backing_fd=%lu ret=%d",
                   req ? (unsigned long)req->unique : 0UL, replyIno.c_str(), replyEntryTimeout,
@@ -325,7 +327,7 @@ extern "C" int WrappedReplyAttr(fuse_req_t req, const struct stat* attr, double 
     const auto fn = gOriginalReplyAttr.get();
     const double replyTimeout = gZeroAttrCacheForCurrentGetattr ? 0.0 : timeout;
     if (gZeroAttrCacheForCurrentGetattr) {
-        DebugLogPrint(4, "disable attr cache req=%p timeout=%.2le", req, replyTimeout);
+        DebugLogPrint(4, "FUSE", "disable attr cache req=%p timeout=%.2le", req, replyTimeout);
     }
     return fn ? fn(req, attr, replyTimeout) : -1;
 }
@@ -387,7 +389,7 @@ extern "C" int WrappedReplyBuf(fuse_req_t req, const char* buf, size_t size) {
 
     if (HiddenPathPolicy::IsTestHiddenUid(filterUid)) {
         DebugLogPrint(
-            4,
+            4, "FUSE",
             "reply_buf filter ctx req=%lu req_uid=%u uid=%u ino=%s pending=%d pending_path=%s "
             "fallback_parent=%s fallback_uid=%u mode_flags=%d/%d/%d",
             req ? (unsigned long)req->unique : 0UL, static_cast<unsigned>(requestFilterUid),
@@ -498,7 +500,8 @@ extern "C" int WrappedReplyBuf(fuse_req_t req, const char* buf, size_t size) {
                 filteredStorage = std::move(uncached);
                 replyBuf = filteredStorage.data();
                 replySize = filteredStorage.size();
-                DebugLogPrint(4, "readdirplus cross-uid uncached entries=%zu uid=%u parent=%s",
+                DebugLogPrint(4, "FUSE",
+                              "readdirplus cross-uid uncached entries=%zu uid=%u parent=%s",
                               uncachedCount, static_cast<unsigned>(reqUid),
                               DebugPreview(*parentPath).c_str());
             }
@@ -517,9 +520,8 @@ extern "C" int WrappedReplyBuf(fuse_req_t req, const char* buf, size_t size) {
             gReaddirplusContinuation->needsNextPage = true;
             return 0;  // Do not send an EOF reply while the directory has more entries.
         }
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "readdirplus invalid continuation cookie req=%lu",
-                            req ? static_cast<unsigned long>(req->unique) : 0UL);
+        FH_LOG(ANDROID_LOG_ERROR, "FUSE", "readdirplus invalid continuation cookie req=%lu",
+               req ? static_cast<unsigned long>(req->unique) : 0UL);
         gReaddirplusContinuation->replySent = true;
         return ReplyErrorBridge::Reply(req, EIO, "readdirplus cookie").value_or(-EIO);
     }
@@ -530,7 +532,7 @@ extern "C" int WrappedReplyBuf(fuse_req_t req, const char* buf, size_t size) {
     if (DebugLoggingEnabled()) {
         if (filterPlainReaddir || filterReaddirplus || filterPostfilterReaddir ||
             (hasPendingContext && filterIno != 0)) {
-            DebugLogPrint(4,
+            DebugLogPrint(4, "FUSE",
                           "hide-diag readdir_reply req=%llu req_uid=%u filter_uid=%u ino=0x%llx "
                           "mode=%d/%d/%d input_bytes=%zu output_bytes=%zu removed=%zu "
                           "filter=%s ret=%d",
@@ -545,14 +547,15 @@ extern "C" int WrappedReplyBuf(fuse_req_t req, const char* buf, size_t size) {
         CompletePendingReaddirContext(req, reqUid);
     }
     if (removedCount != 0) {
-        DebugLogPrint(4, "filtered readdir reply mode=%s uid=%u ino=%s removed=%zu size=%zu->%zu",
+        DebugLogPrint(4, "FUSE",
+                      "filtered readdir reply mode=%s uid=%u ino=%s removed=%zu size=%zu->%zu",
                       filterMode ? filterMode : "unknown", static_cast<unsigned>(filterUid),
                       InodePath(filterIno).c_str(), removedCount, size, replySize);
     }
     if (gInPfLookupPostfilter) {
-        DebugLogPrint(3, "pf_lookup_postfilter fuse_reply_buf req=%p", req);
+        DebugLogPrint(3, "FUSE", "pf_lookup_postfilter fuse_reply_buf req=%p", req);
     } else {
-        DebugLogPrint(3, "fuse_reply_buf: req=%lu size=%zu ret=%d",
+        DebugLogPrint(3, "FUSE", "fuse_reply_buf: req=%lu size=%zu ret=%d",
                       req ? (unsigned long)req->unique : 0UL, replySize, ret);
     }
     return ret;
@@ -591,7 +594,7 @@ extern "C" int WrappedReplyErr(fuse_req_t req, int err) {
             const bool mismatch = trackedParent && parentPath && !policyHidden;
             static std::atomic<int> sampled{0};
             if (mismatch || ShouldDebugLogLimited(sampled, 192)) {
-                DebugLogPrint(mismatch ? 5 : 4,
+                DebugLogPrint(mismatch ? 5 : 4, "FUSE",
                               "hide-diag reply_err uid=%u req=%lu original_err=%d err=%d "
                               "lookup=%d parent=0x%llx parent_path=%s name=%s policy_hidden=%d "
                               "tracked_parent=%d mismatch=%d",
@@ -623,10 +626,12 @@ extern "C" int WrappedReplyErr(fuse_req_t req, int err) {
                 ReconcileTrackedRename(CurrentSessionToken(), rename.sourceParent,
                                        rename.sourceName, rename.targetParent, rename.targetName);
         } else if (rename.flags != 0) {
-            DebugLogPrint(5, "hide-diag rename_migrate skipped=unsupported_flags flags=0x%x",
+            DebugLogPrint(5, "FUSE",
+                          "hide-diag rename_migrate skipped=unsupported_flags flags=0x%x",
                           rename.flags);
         } else if (DebugLoggingEnabled()) {
-            DebugLogPrint(5, "hide-diag rename_migrate skipped=no_node_deleted_hook req=%lu",
+            DebugLogPrint(5, "FUSE",
+                          "hide-diag rename_migrate skipped=no_node_deleted_hook req=%lu",
                           req ? static_cast<unsigned long>(req->unique) : 0UL);
         }
         if (!reconciled && rename.source != rename.destination) {
@@ -647,9 +652,9 @@ extern "C" int WrappedReplyErr(fuse_req_t req, int err) {
         ret == 0)
         gActiveRenameTracking->success = true;
     if (gInPfLookupPostfilter) {
-        DebugLogPrint(3, "pf_lookup_postfilter fuse_reply_err req=%p %d", req, err);
+        DebugLogPrint(3, "FUSE", "pf_lookup_postfilter fuse_reply_err req=%p %d", req, err);
     } else {
-        DebugLogPrint(3, "fuse_reply_err: req=%p err=%d ret=%d", req, err, ret);
+        DebugLogPrint(3, "FUSE", "fuse_reply_err: req=%p err=%d ret=%d", req, err, ret);
     }
     return ret;
 }

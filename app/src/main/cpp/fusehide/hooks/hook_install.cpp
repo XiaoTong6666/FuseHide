@@ -77,9 +77,8 @@ bool InstallFuseHooks() {
     // Skip duplicate/reentrant attempts; a later loader event can retry.
     static std::atomic_flag installing = ATOMIC_FLAG_INIT;
     if (installing.test_and_set(std::memory_order_acquire)) {
-        __android_log_print(
-            ANDROID_LOG_INFO, kLogTag,
-            "FUSE hook installation already in progress; skipping overlapping callback");
+        FH_LOG(ANDROID_LOG_INFO, "Hook",
+               "FUSE hook installation already in progress; skipping overlapping callback");
         return false;
     }
     struct InstallAttemptExit {
@@ -91,16 +90,16 @@ bool InstallFuseHooks() {
 
     auto module = FindTargetModule();
     if (!module.has_value()) {
-        __android_log_print(6, kLogTag, "no %s found", kTargetLibrary);
+        FH_LOG(6, "Hook", "no %s found", kTargetLibrary);
         return false;
     }
 
-    __android_log_print(4, kLogTag, "hooking libfuse_jni");
-    __android_log_print(4, kLogTag, "target module base=%p path=%s",
-                        reinterpret_cast<void*>(module->base), module->path.c_str());
+    FH_LOG(4, "Hook", "hooking libfuse_jni");
+    FH_LOG(4, "Hook", "target module base=%p path=%s", reinterpret_cast<void*>(module->base),
+           module->path.c_str());
     const bool useRuntimeElf = module->path.find("!/") != std::string::npos;
     if (useRuntimeElf) {
-        __android_log_print(4, kLogTag, "using in-memory ELF parser for embedded library path");
+        FH_LOG(4, "Hook", "using in-memory ELF parser for embedded library path");
     }
 
 #if defined(__x86_64__) || defined(__aarch64__)
@@ -112,8 +111,8 @@ bool InstallFuseHooks() {
             InstallLowlevelCallbackFallback(*module, *earlyDyn);
             LogEarlySessionHookStatus();
         } else {
-            __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                                "early session hook unavailable: runtime dynamic info missing");
+            FH_LOG(ANDROID_LOG_ERROR, "Hook",
+                   "early session hook unavailable: runtime dynamic info missing");
         }
     }
 #endif
@@ -168,10 +167,10 @@ bool InstallFuseHooks() {
     }
     if (rootLookup != nullptr && !ambiguousRootLookup) {
         SetVerifiedPrimaryRootNodeLookup(rootLookup);
-        DebugLogPrint(4, "primary root node lookup resolved from exported symbol at %p",
+        DebugLogPrint(4, "Hook", "primary root node lookup resolved from exported symbol at %p",
                       rootLookup);
     } else {
-        DebugLogPrint(4, "primary root node lookup unavailable or ambiguous");
+        DebugLogPrint(4, "Hook", "primary root node lookup unavailable or ambiguous");
     }
 #endif
 #if defined(__x86_64__)
@@ -209,22 +208,18 @@ bool InstallFuseHooks() {
 
         if (resolved != nullptr) {
             Process().fuseReqCtx = resolved;
-            __android_log_print(4, kLogTag, "resolved fuse_req_ctx=%p source=%s", resolved,
-                                resolutionSource);
+            FH_LOG(4, "Hook", "resolved fuse_req_ctx=%p source=%s", resolved, resolutionSource);
         } else {
-            __android_log_print(6, kLogTag,
-                                "fuse_req_ctx unavailable; no verified libfuse layout fallback");
+            FH_LOG(6, "Hook", "fuse_req_ctx unavailable; no verified libfuse layout fallback");
         }
     }
 
     const bool hasClassicStringAbi = CanUseClassicStringWrappers(installPlan);
-    __android_log_print(hasClassicStringAbi ? 4 : 5, kLogTag,
-                        "libc++ string ABI=%s profile=%s trusted=%d",
-                        hasClassicStringAbi ? "classic" : "unverified", installPlan.profile.name,
-                        installPlan.profileTrusted ? 1 : 0);
+    FH_LOG(hasClassicStringAbi ? 4 : 5, "Hook", "libc++ string ABI=%s profile=%s trusted=%d",
+           hasClassicStringAbi ? "classic" : "unverified", installPlan.profile.name,
+           installPlan.profileTrusted ? 1 : 0);
     if (!hasClassicStringAbi) {
-        __android_log_print(5, kLogTag,
-                            "skipping hooks that decode or construct libc++ string objects");
+        FH_LOG(5, "Hook", "skipping hooks that decode or construct libc++ string objects");
     }
 
     CoreHookStatus coreStatus;
@@ -232,18 +227,17 @@ bool InstallFuseHooks() {
 
     if (!useRuntimeElf) {
         if (auto fileContext = BuildFileElfContext(*module); fileContext.has_value()) {
-            __android_log_print(4, kLogTag, "installing minimal file-backed hook path first");
+            FH_LOG(4, "Hook", "installing minimal file-backed hook path first");
             InstallMinimalCoreHooks(*module, *fileContext, &coreStatus);
             InstallMinimalDebugHooks(*module, *fileContext);
             LogCoreHookStatus("after minimal", coreStatus);
         } else {
-            __android_log_print(5, kLogTag,
-                                "minimal file-backed hook path unavailable, falling back");
+            FH_LOG(5, "Hook", "minimal file-backed hook path unavailable, falling back");
         }
     }
 
     if (!HasAllCoreHooks(coreStatus) || useRuntimeElf) {
-        __android_log_print(4, kLogTag, "installing advanced hook fallback");
+        FH_LOG(4, "Hook", "installing advanced hook fallback");
         InstallAdvancedCoreHooks(*module, &coreStatus);
         LogCoreHookStatus("after fallback", coreStatus);
     }
@@ -255,15 +249,14 @@ bool InstallFuseHooks() {
     InstallAdvancedDebugHooks(*module);
 #endif
 
-    __android_log_print(
-        4, kLogTag,
-        "hook summary app=%p package_ptr=%p package_compare=%d bpf=%p strcasecmp=%p equals=%p "
-        "unicode=12.1.0",
-        reinterpret_cast<void*>(Process().originalIsAppAccessiblePath),
-        reinterpret_cast<void*>(Process().originalIsPackageOwnedPath),
-        coreStatus.packageCoveredByComparePath,
-        reinterpret_cast<void*>(Process().originalIsBpfBackingPath), Process().originalStrcasecmp,
-        Process().originalEqualsIgnoreCase);
+    FH_LOG(4, "Hook",
+           "hook summary app=%p package_ptr=%p package_compare=%d bpf=%p strcasecmp=%p equals=%p "
+           "unicode=12.1.0",
+           reinterpret_cast<void*>(Process().originalIsAppAccessiblePath),
+           reinterpret_cast<void*>(Process().originalIsPackageOwnedPath),
+           coreStatus.packageCoveredByComparePath,
+           reinterpret_cast<void*>(Process().originalIsBpfBackingPath),
+           Process().originalStrcasecmp, Process().originalEqualsIgnoreCase);
     return true;
 }
 

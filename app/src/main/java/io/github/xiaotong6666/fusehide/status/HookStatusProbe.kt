@@ -22,9 +22,11 @@ import android.content.Intent
 import android.os.Binder
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import androidx.core.content.ContextCompat
+import io.github.xiaotong6666.fusehide.util.Logger
 import java.lang.ref.WeakReference
+
+private val LOGGER = Logger("Status")
 
 class HookStatusProbe(
     private val context: Context,
@@ -38,7 +40,7 @@ class HookStatusProbe(
         val binder = Binder()
         val binderReference = WeakReference(binder)
         val timeoutRunnable = Runnable {
-            Log.d("FuseHide", "hook status check timeout after ${TIMEOUT_MS}ms")
+            LOGGER.d("hook status check timeout after ${TIMEOUT_MS}ms")
             onTimeout(requestToken)
         }
         onStarted(binderReference, timeoutRunnable)
@@ -53,7 +55,7 @@ class HookStatusProbe(
 
         MEDIA_PROVIDER_PACKAGES.forEach { packageName ->
             intent.setPackage(packageName)
-            Log.d("FuseHide", "send GET_STATUS to ${intent.`package`}")
+            LOGGER.d("send GET_STATUS to ${intent.`package`}")
             appContext.sendBroadcast(intent)
         }
 

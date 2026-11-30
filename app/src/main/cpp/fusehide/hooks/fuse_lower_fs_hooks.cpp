@@ -56,11 +56,11 @@ extern "C" int WrappedLstat(const char* path, struct stat* st) {
     }
     NoteHiddenSubtreePathForCache(gPfGetattrUid, pathView);
     if (gInPfGetattr && HiddenPathPolicy::IsTestHiddenUid(gPfGetattrUid)) {
-        DebugLogPrint(4, "pf_getattr lstat uid=%u path=%s", static_cast<unsigned>(gPfGetattrUid),
-                      DebugPreview(pathView).c_str());
+        DebugLogPrint(4, "FUSE", "pf_getattr lstat uid=%u path=%s",
+                      static_cast<unsigned>(gPfGetattrUid), DebugPreview(pathView).c_str());
         if (IsHiddenPathClassification(ClassifyHiddenPath(gPfGetattrUid, pathView))) {
-            DebugLogPrint(4, "hide test lstat uid=%u path=%s", static_cast<unsigned>(gPfGetattrUid),
-                          DebugPreview(pathView).c_str());
+            DebugLogPrint(4, "FUSE", "hide test lstat uid=%u path=%s",
+                          static_cast<unsigned>(gPfGetattrUid), DebugPreview(pathView).c_str());
             errno = ENOENT;
             return -1;
         }
@@ -75,7 +75,7 @@ extern "C" int WrappedLstat(const char* path, struct stat* st) {
                 static std::atomic<int> sampled{0};
                 if (ShouldDebugLogLimited(sampled, 192)) {
                     DebugLogPrint(
-                        4,
+                        4, "FUSE",
                         "hide-diag lower_lstat uid=%u ino=0x%llx path=%s "
                         "original_enoent=1 policy_hidden=%d",
                         static_cast<unsigned>(gPfGetattrUid),
@@ -94,7 +94,8 @@ extern "C" int WrappedLstat(const char* path, struct stat* st) {
                 // pf_getattr/lstat, without a visible parent lookup that would reach reply_entry.
                 // Seed the fallback parent path here so reply_buf can still filter nested children.
                 RememberRecentHiddenParentPath(gPfGetattrUid, pathView);
-                DebugLogPrint(4, "remember recent hidden parent from getattr uid=%u path=%s",
+                DebugLogPrint(4, "FUSE",
+                              "remember recent hidden parent from getattr uid=%u path=%s",
                               static_cast<unsigned>(gPfGetattrUid), DebugPreview(pathView).c_str());
             }
             if (HiddenPathPolicy::IsAnyHiddenSubtreePath(gPfGetattrUid, pathView)) {
@@ -111,8 +112,8 @@ extern "C" int WrappedStat(const char* path, struct stat* st) {
     const std::string_view pathView = path != nullptr ? std::string_view(path) : std::string_view();
     if (gInPfReaddirPostfilter &&
         IsHiddenPathClassification(ClassifyHiddenPath(gPfReaddirUid, pathView))) {
-        DebugLogPrint(4, "hide readdir stat uid=%u path=%s", static_cast<unsigned>(gPfReaddirUid),
-                      DebugPreview(pathView).c_str());
+        DebugLogPrint(4, "FUSE", "hide readdir stat uid=%u path=%s",
+                      static_cast<unsigned>(gPfReaddirUid), DebugPreview(pathView).c_str());
         errno = ENOENT;
         return -1;
     }
@@ -125,7 +126,7 @@ extern "C" int WrappedStat(const char* path, struct stat* st) {
                 static std::atomic<int> sampled{0};
                 if (ShouldDebugLogLimited(sampled, 192)) {
                     DebugLogPrint(
-                        4,
+                        4, "FUSE",
                         "hide-diag lower_stat uid=%u path=%s original_enoent=1 "
                         "policy_hidden=%d",
                         static_cast<unsigned>(gPfReaddirUid), DebugPreview(pathView).c_str(),
@@ -143,11 +144,11 @@ extern "C" int WrappedStat(const char* path, struct stat* st) {
 extern "C" ssize_t WrappedGetxattr(const char* path, const char* name, void* value, size_t size) {
     const std::string_view pathView = path != nullptr ? std::string_view(path) : std::string_view();
     const bool hidden = ShouldHideLowerFsPath(pathView);
-    DebugLogPrint(4, "xattr-trace getxattr path=%s name=%s size=%zu hidden=%d",
+    DebugLogPrint(4, "FUSE", "xattr-trace getxattr path=%s name=%s size=%zu hidden=%d",
                   DebugPreview(pathView).c_str(),
                   name != nullptr ? DebugPreview(name).c_str() : "null", size, hidden ? 1 : 0);
     if (hidden) {
-        DebugLogPrint(4, "hide getxattr path=%s name=%s", DebugPreview(pathView).c_str(),
+        DebugLogPrint(4, "FUSE", "hide getxattr path=%s name=%s", DebugPreview(pathView).c_str(),
                       name != nullptr ? DebugPreview(name).c_str() : "null");
         errno = ENOENT;
         return -1;
@@ -163,11 +164,11 @@ extern "C" ssize_t WrappedGetxattr(const char* path, const char* name, void* val
 extern "C" ssize_t WrappedLgetxattr(const char* path, const char* name, void* value, size_t size) {
     const std::string_view pathView = path != nullptr ? std::string_view(path) : std::string_view();
     const bool hidden = ShouldHideLowerFsPath(pathView);
-    DebugLogPrint(4, "xattr-trace lgetxattr path=%s name=%s size=%zu hidden=%d",
+    DebugLogPrint(4, "FUSE", "xattr-trace lgetxattr path=%s name=%s size=%zu hidden=%d",
                   DebugPreview(pathView).c_str(),
                   name != nullptr ? DebugPreview(name).c_str() : "null", size, hidden ? 1 : 0);
     if (hidden) {
-        DebugLogPrint(4, "hide lgetxattr path=%s name=%s", DebugPreview(pathView).c_str(),
+        DebugLogPrint(4, "FUSE", "hide lgetxattr path=%s name=%s", DebugPreview(pathView).c_str(),
                       name != nullptr ? DebugPreview(name).c_str() : "null");
         errno = ENOENT;
         return -1;
@@ -186,10 +187,10 @@ extern "C" int WrappedMkdirLibc(const char* path, mode_t mode) {
     const std::string_view pathView = path != nullptr ? std::string_view(path) : std::string_view();
     const uint32_t uid = gActiveCreateUid;
     const bool hidden = ShouldHideLowerFsCreatePath(pathView);
-    DebugLogPrint(4, "create-trace lower_mkdir uid=%u path=%s mode=%o hidden=%d",
+    DebugLogPrint(4, "FUSE", "create-trace lower_mkdir uid=%u path=%s mode=%o hidden=%d",
                   static_cast<unsigned>(uid), DebugPreview(pathView).c_str(), mode, hidden ? 1 : 0);
     if (hidden) {
-        DebugLogPrint(4, "hide mkdir path=%s", DebugPreview(pathView).c_str());
+        DebugLogPrint(4, "FUSE", "hide mkdir path=%s", DebugPreview(pathView).c_str());
         errno = EACCES;
         return -1;
     }
@@ -209,11 +210,11 @@ extern "C" int WrappedMknod(const char* path, mode_t mode, dev_t dev) {
     const std::string_view pathView = path != nullptr ? std::string_view(path) : std::string_view();
     const uint32_t uid = gActiveCreateUid;
     const bool hidden = ShouldHideLowerFsCreatePath(pathView);
-    DebugLogPrint(4, "create-trace lower_mknod uid=%u path=%s mode=%o dev=%llu hidden=%d",
+    DebugLogPrint(4, "FUSE", "create-trace lower_mknod uid=%u path=%s mode=%o dev=%llu hidden=%d",
                   static_cast<unsigned>(uid), DebugPreview(pathView).c_str(), mode,
                   static_cast<unsigned long long>(dev), hidden ? 1 : 0);
     if (hidden) {
-        DebugLogPrint(4, "hide mknod path=%s", DebugPreview(pathView).c_str());
+        DebugLogPrint(4, "FUSE", "hide mknod path=%s", DebugPreview(pathView).c_str());
         errno = EPERM;
         return -1;
     }
@@ -244,13 +245,14 @@ extern "C" int WrappedOpen(const char* path, int flags, ...) {
     const uint32_t uid = gActiveCreateUid;
     const bool hidden = (flags & O_CREAT) != 0 && ShouldHideLowerFsCreatePath(pathView);
     if ((flags & O_CREAT) != 0) {
-        DebugLogPrint(4, "create-trace lower_open uid=%u path=%s flags=0x%x mode=%o hidden=%d",
+        DebugLogPrint(4, "FUSE",
+                      "create-trace lower_open uid=%u path=%s flags=0x%x mode=%o hidden=%d",
                       static_cast<unsigned>(uid), DebugPreview(pathView).c_str(), flags, mode,
                       hidden ? 1 : 0);
     }
     if (hidden) {
-        DebugLogPrint(4, "hide open create path=%s flags=0x%x", DebugPreview(pathView).c_str(),
-                      flags);
+        DebugLogPrint(4, "FUSE", "hide open create path=%s flags=0x%x",
+                      DebugPreview(pathView).c_str(), flags);
         errno = EPERM;
         return -1;
     }
@@ -274,13 +276,13 @@ extern "C" int WrappedOpen2(const char* path, int flags) {
     const uint32_t uid = gActiveCreateUid;
     const bool hidden = (flags & O_CREAT) != 0 && ShouldHideLowerFsCreatePath(pathView);
     if ((flags & O_CREAT) != 0) {
-        DebugLogPrint(4, "create-trace lower_open2 uid=%u path=%s flags=0x%x hidden=%d",
+        DebugLogPrint(4, "FUSE", "create-trace lower_open2 uid=%u path=%s flags=0x%x hidden=%d",
                       static_cast<unsigned>(uid), DebugPreview(pathView).c_str(), flags,
                       hidden ? 1 : 0);
     }
     if (hidden) {
-        DebugLogPrint(4, "hide __open_2 create path=%s flags=0x%x", DebugPreview(pathView).c_str(),
-                      flags);
+        DebugLogPrint(4, "FUSE", "hide __open_2 create path=%s flags=0x%x",
+                      DebugPreview(pathView).c_str(), flags);
         errno = EPERM;
         return -1;
     }

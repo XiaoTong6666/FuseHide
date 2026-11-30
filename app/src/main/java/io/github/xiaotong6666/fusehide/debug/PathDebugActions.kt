@@ -20,9 +20,11 @@ import android.content.pm.PackageManager
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
-import android.util.Log
+import io.github.xiaotong6666.fusehide.util.Logger
 import java.io.File
 import java.nio.charset.StandardCharsets
+
+private val LOGGER = Logger("Debug")
 
 object PathDebugActions {
     fun defaultPath(): String = "/storage/emulated/0/xinhao"
@@ -70,7 +72,7 @@ object PathDebugActions {
                     try {
                         Os.close(fd)
                     } catch (th: Throwable) {
-                        Log.e("FuseHide", "could not close??", th)
+                        LOGGER.e("could not close??", th)
                     }
                     "Open $displayPath -> OK\n"
                 }

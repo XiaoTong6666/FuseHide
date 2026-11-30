@@ -390,7 +390,7 @@ void InstallAdvancedDebugHooks(const ModuleInfo& module) {
             "_ZN13mediaprovider4fuseL15pf_forget_multiEP8fuse_reqmP16fuse_forget_data",
             (void*)WrappedPfForgetMulti, &process.originalPfForgetMulti,
             "hook pf_forget_multi failed");
-    DebugLogPrint(4, "hide-diag forget_hook_status single=%d multi=%d node_deleted=%d",
+    DebugLogPrint(4, "Hook", "hide-diag forget_hook_status single=%d multi=%d node_deleted=%d",
                   process.originalPfForget != nullptr ? 1 : 0,
                   process.originalPfForgetMulti != nullptr ? 1 : 0,
                   process.originalNodeDeleted != nullptr ? 1 : 0);

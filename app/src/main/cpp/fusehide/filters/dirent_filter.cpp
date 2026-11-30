@@ -83,7 +83,7 @@ bool ShouldFilterTrackedHiddenDirentInode(uint32_t uid, uint64_t childIno, std::
     if (!IsTrackedHiddenSubtreeInode(uid, childIno)) {
         return false;
     }
-    DebugLogPrint(4, "filter dirent by tracked inode uid=%u child=%s name=%s",
+    DebugLogPrint(4, "FUSE", "filter dirent by tracked inode uid=%u child=%s name=%s",
                   static_cast<unsigned>(uid), InodePath(childIno).c_str(),
                   DebugPreview(name).c_str());
     return true;

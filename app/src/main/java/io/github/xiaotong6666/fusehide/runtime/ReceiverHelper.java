@@ -20,13 +20,15 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.IntentFilter;
 import android.os.Build;
-import android.util.Log;
 import androidx.core.content.ContextCompat;
+import io.github.xiaotong6666.fusehide.util.Logger;
 import java.util.ArrayList;
 import java.util.List;
 
 /** Tracks receiver registrations owned by one runtime start attempt. Main thread only. */
 final class ReceiverHelper {
+    private static final Logger LOGGER = new Logger("Runtime");
+
     private final Context context;
     private final List<BroadcastReceiver> registered = new ArrayList<>();
 
@@ -58,7 +60,7 @@ final class ReceiverHelper {
             } catch (IllegalArgumentException notRegistered) {
                 registered.remove(i);
             } catch (Throwable th) {
-                Log.e("FuseHide", "receiver rollback failed", th);
+                LOGGER.e("receiver rollback failed", th);
             }
         }
         return registered.isEmpty();

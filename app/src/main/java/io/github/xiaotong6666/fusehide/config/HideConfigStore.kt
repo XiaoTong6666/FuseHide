@@ -27,12 +27,14 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import io.github.xiaotong6666.fusehide.util.Logger
 import org.json.JSONArray
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+
+private val LOGGER = Logger("Config")
 
 object HideConfigStore {
     const val APP_PACKAGE: String = io.github.xiaotong6666.fusehide.BuildConfig.APPLICATION_ID
@@ -203,9 +205,9 @@ object HideConfigStore {
             .putInt(KEY_SNAPSHOT_VERSION, SNAPSHOT_VERSION)
             .commit()
         if (saved) {
-            Log.d("FuseHide", "save injected snapshot ok token=$reloadToken")
+            LOGGER.d("save injected snapshot ok token=$reloadToken")
         } else {
-            Log.e("FuseHide", "save injected snapshot failed token=$reloadToken")
+            LOGGER.e("save injected snapshot failed token=$reloadToken")
         }
         return saved
     }
@@ -313,7 +315,7 @@ object HideConfigStore {
     fun loadViaProviderBundle(context: Context): Bundle? = try {
         context.contentResolver.call(providerUri, METHOD_GET_HIDE_CONFIG, null, null)
     } catch (t: Throwable) {
-        Log.e("FuseHide", "loadViaProvider", t)
+        LOGGER.e("loadViaProvider", t)
         null
     }
 
@@ -339,10 +341,10 @@ object HideConfigStore {
                 config.enableHideAllPublicRootEntries,
                 config.hideAllPublicRootEntriesExemptions.toTypedArray(),
             )
-            Log.i("FuseHide", buildAppliedConfigSnapshot(config))
+            LOGGER.i(buildAppliedConfigSnapshot(config))
             true
         } catch (t: Throwable) {
-            Log.e("FuseHide", "applyBundleToNative", t)
+            LOGGER.e("applyBundleToNative", t)
             false
         }
     }
@@ -371,14 +373,14 @@ object HideConfigStore {
             try {
                 replyPendingIntent.cancel()
             } catch (t: Throwable) {
-                Log.w("FuseHide", "cancel config reply", t)
+                LOGGER.w("cancel config reply", t)
             }
             try {
                 appContext.unregisterReceiver(receiver)
             } catch (_: IllegalArgumentException) {
                 // Registration itself may have failed.
             } catch (t: Throwable) {
-                Log.w("FuseHide", "unregister config reply", t)
+                LOGGER.w("unregister config reply", t)
             }
             callback.onBundle(bundle)
         }
@@ -392,7 +394,7 @@ object HideConfigStore {
                     if (intent.getStringExtra(EXTRA_QUERY_TOKEN) != requestToken) return
                     intent.extras?.let { Bundle(it) }
                 } catch (t: Throwable) {
-                    Log.e("FuseHide", "read config reply", t)
+                    LOGGER.e("read config reply", t)
                     null
                 }
                 finish(bundle)
@@ -416,9 +418,9 @@ object HideConfigStore {
                     .putExtra(EXTRA_QUERY_TOKEN, requestToken)
                     .putExtra(EXTRA_REPLY_PENDING_INTENT, replyPendingIntent),
             )
-            Log.d("FuseHide", "requested hide config queryToken=$requestToken")
+            LOGGER.d("requested hide config queryToken=$requestToken")
         } catch (t: Throwable) {
-            Log.e("FuseHide", "request hide config", t)
+            LOGGER.e("request hide config", t)
             finish(null)
         }
     }
@@ -494,7 +496,7 @@ object HideConfigStore {
                     .filter { it.isNotBlank() }
             }
         } catch (t: Throwable) {
-            Log.e("FuseHide", "parseNestedList", t)
+            LOGGER.e("parseNestedList", t)
             emptyList()
         }
     }

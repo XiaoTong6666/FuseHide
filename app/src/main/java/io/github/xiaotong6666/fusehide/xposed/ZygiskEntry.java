@@ -17,15 +17,17 @@
 package io.github.xiaotong6666.fusehide.xposed;
 
 import android.content.Context;
-import android.util.Log;
 import io.github.xiaotong6666.fusehide.runtime.MediaProviderRuntime;
+import io.github.xiaotong6666.fusehide.util.Logger;
 
 /** JNI entry used by the standalone Zygisk loader. */
 public final class ZygiskEntry {
+    private static final Logger LOGGER = new Logger("Zygisk");
+
     private ZygiskEntry() {}
 
     public static void init(Context context) {
-        Log.d("FuseHide", "ZygiskEntry init, context=" + context);
+        LOGGER.d("ZygiskEntry init, context=" + context);
         MediaProviderRuntime.start(context, "zygisk");
     }
 }

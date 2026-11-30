@@ -272,7 +272,7 @@ void InvalidateTrackedHideTargetsForCurrentConfig(
             changed += candidate.changed ? 1 : 0;
             ScheduleHiddenInodeInvalidation(token, candidate.ino, true);
         }
-        DebugLogPrint(4,
+        DebugLogPrint(4, "Config",
                       "config invalidation affected inodes se=%p changed=%zu "
                       "still_hidden=%zu tracked=%zu",
                       token.se, changed, planned.size() - changed, tracked.size());
@@ -360,11 +360,11 @@ void ApplyHideConfig(HideConfig config) {
     InvalidateTrackedHideTargetsForCurrentConfig(previousRule);
     FinishHideConfigPublication();
     if (!AllActiveSessionsHaveLowlevelCallbacks()) {
-        __android_log_print(ANDROID_LOG_WARN, kLogTag,
-                            "FUSE capability degraded: at least one active session has no "
-                            "verified lowlevel callback coverage");
+        FH_LOG(ANDROID_LOG_WARN, "Config",
+               "FUSE capability degraded: at least one active session has no "
+               "verified lowlevel callback coverage");
     }
-    DebugLogPrint(4,
+    DebugLogPrint(4, "Config",
                   "applied hide config generation=%llu hide_all=%d exemptions=%zu roots=%zu "
                   "packages=%zu package_rules=%zu",
                   static_cast<unsigned long long>(generation),
@@ -629,15 +629,15 @@ std::optional<std::shared_ptr<const CompiledHideRule>> ResolveHideRuleForUidWith
     }
 
     if (!RuleHasTargets(merged)) {
-        DebugLogPrint(4, "resolved uid=%u hide=0", static_cast<unsigned>(uid));
+        DebugLogPrint(4, "Config", "resolved uid=%u hide=0", static_cast<unsigned>(uid));
         return finish(std::shared_ptr<const CompiledHideRule>(nullptr));
     }
     auto compiledRule = BuildCompiledHideRule(merged);
-    DebugLogPrint(4, "resolved uid=%u hide=1 roots=%zu rel=%zu hide_all=%d public_hide_all=%d",
-                  static_cast<unsigned>(uid), compiledRule->hiddenRootEntryNames.size(),
-                  compiledRule->hiddenRelativePaths.size(),
-                  compiledRule->enableHideAllRootEntries ? 1 : 0,
-                  compiledRule->enableHideAllPublicRootEntries ? 1 : 0);
+    DebugLogPrint(
+        4, "Config", "resolved uid=%u hide=1 roots=%zu rel=%zu hide_all=%d public_hide_all=%d",
+        static_cast<unsigned>(uid), compiledRule->hiddenRootEntryNames.size(),
+        compiledRule->hiddenRelativePaths.size(), compiledRule->enableHideAllRootEntries ? 1 : 0,
+        compiledRule->enableHideAllPublicRootEntries ? 1 : 0);
     return finish(compiledRule);
 }
 
@@ -653,7 +653,7 @@ void NotifyUidRulePackageSetChanged(std::string_view reason) {
     ClearRootSnapshotCache();
     ClearHiddenPathClassificationCache();
     InvalidateTrackedHideTargetsForCurrentConfig();
-    DebugLogPrint(4, "invalidated uid hide rules reason=%s package_generation=%llu",
+    DebugLogPrint(4, "Config", "invalidated uid hide rules reason=%s package_generation=%llu",
                   DebugPreview(reason).c_str(), static_cast<unsigned long long>(generation));
 }
 

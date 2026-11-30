@@ -66,7 +66,8 @@ std::optional<uintptr_t> ResolveFirstAvailableSymbolOffset(const ModuleInfo& mod
         auto resolved = useRuntimeElf ? ResolveTargetSymbolRuntime(module, symbol)
                                       : ResolveTargetSymbol(module, symbol);
         if (resolved.has_value()) {
-            DebugLogPrint(4, "resolved exact symbol=%s offset=0x%zx target=%p path=%s runtime=%d",
+            DebugLogPrint(4, "Hook",
+                          "resolved exact symbol=%s offset=0x%zx target=%p path=%s runtime=%d",
                           std::string(symbol).c_str(),
                           static_cast<size_t>(reinterpret_cast<uintptr_t>(*resolved) - module.base),
                           *resolved, module.path.c_str(), useRuntimeElf ? 1 : 0);
