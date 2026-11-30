@@ -21,6 +21,8 @@ import android.app.Application;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import io.github.libxposed.api.XposedModule;
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam;
@@ -28,11 +30,13 @@ import io.github.xiaotong6666.fusehide.config.HideConfigNativeBridge;
 import io.github.xiaotong6666.fusehide.config.HideConfigStore;
 import io.github.xiaotong6666.fusehide.runtime.MediaProviderRuntime;
 import java.lang.reflect.Method;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class Entry extends XposedModule {
     private static final String PACKAGE_MEDIA = HideConfigStore.PACKAGE_MEDIA;
     private static final String PACKAGE_MEDIA_GOOGLE = HideConfigStore.PACKAGE_MEDIA_GOOGLE;
-    private volatile Application hookedApplication;
+    private final AtomicBoolean entryStarted = new AtomicBoolean();
+    private final AtomicBoolean applicationCaptured = new AtomicBoolean();
 
     @Override
     @SuppressLint("PrivateApi")
@@ -42,7 +46,13 @@ public class Entry extends XposedModule {
             return;
         }
 
-        System.loadLibrary("fusehide");
+        if (!entryStarted.compareAndSet(false, true)) return;
+        try {
+            System.loadLibrary("fusehide");
+        } catch (Throwable th) {
+            Log.e("FuseHide", "load native runtime", th);
+            return;
+        }
         if (Build.SUPPORTED_ABIS.length > 0 && "x86_64".equals(Build.SUPPORTED_ABIS[0])) {
             if (!HideConfigNativeBridge.startXposedNativeHookObserver()) {
                 Log.w("FuseHide", "x64 LSPosed FUSE bootstrap unavailable; hiding not verified");
@@ -84,16 +94,44 @@ public class Entry extends XposedModule {
             Method attachMethod = applicationClass.getDeclaredMethod("attach", Context.class);
             hook(attachMethod).intercept(chain -> {
                 Object result = chain.proceed();
-                if (hookedApplication == null) {
-                    Application app = (Application) chain.getThisObject();
-                    hookedApplication = app;
-                    Log.d("FuseHide", "captured Application via attach hook");
-                    MediaProviderRuntime.start(app, "xposed");
+                try {
+                    captureApplication((Application) chain.getThisObject(), "attach hook");
+                } catch (Throwable th) {
+                    Log.e("FuseHide", "capture Application", th);
                 }
                 return result;
             });
         } catch (Throwable th) {
             Log.e("FuseHide", "hook Application.attach", th);
         }
+        // If the attach hook was installed late, the Application may already exist.
+        // Retry briefly on the main looper without holding up package loading.
+        Handler handler = new Handler(Looper.getMainLooper());
+        handler.post(new Runnable() {
+            private int attempts;
+
+            @Override
+            public void run() {
+                if (applicationCaptured.get()) return;
+                try {
+                    Class<?> activityThread = Class.forName("android.app.ActivityThread");
+                    Method current = activityThread.getDeclaredMethod("currentApplication");
+                    captureApplication((Application) current.invoke(null), "ActivityThread");
+                } catch (Throwable th) {
+                    Log.w("FuseHide", "get current Application", th);
+                    return;
+                }
+                if (!applicationCaptured.get() && ++attempts < 20) handler.postDelayed(this, 250);
+            }
+        });
+    }
+
+    private void captureApplication(Application app, String source) {
+        if (app == null
+                || (!PACKAGE_MEDIA.equals(app.getPackageName()) && !PACKAGE_MEDIA_GOOGLE.equals(app.getPackageName())))
+            return;
+        if (!applicationCaptured.compareAndSet(false, true)) return;
+        Log.d("FuseHide", "captured Application via " + source);
+        MediaProviderRuntime.start(app, "xposed");
     }
 }

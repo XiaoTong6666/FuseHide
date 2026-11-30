@@ -16,16 +16,13 @@
 
 package io.github.xiaotong6666.fusehide.runtime;
 
-import android.annotation.SuppressLint;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
-import androidx.core.content.ContextCompat;
 import io.github.xiaotong6666.fusehide.config.DebugLogSettings;
 import io.github.xiaotong6666.fusehide.config.HideConfig;
 import io.github.xiaotong6666.fusehide.config.HideConfigNativeBridge;
@@ -36,100 +33,90 @@ import io.github.xiaotong6666.fusehide.status.StatusBroadcastReceiver;
 public final class MediaProviderRuntime {
     private static final String APP_PACKAGE = io.github.xiaotong6666.fusehide.BuildConfig.APPLICATION_ID;
     private static final String ACTION_GET_STATUS = APP_PACKAGE + ".GET_STATUS";
+    // Main-looper owned; native arbitration still guards different class loaders.
+    private static MediaProviderRuntime instance;
+    private static final int MAX_START_ATTEMPTS = 3;
     private final Context appContext;
     private final String backend;
     private final ConfigReloadHelper configReload;
+    private final Handler mainHandler;
+    private final ReceiverHelper receivers;
+    private int startAttempts;
+    private boolean started;
 
     private MediaProviderRuntime(Context context, String backend, Handler handler) {
         this.appContext = context;
         this.backend = backend;
+        this.mainHandler = handler;
+        this.receivers = new ReceiverHelper(context);
         this.configReload = new ConfigReloadHelper(context, handler);
     }
 
     public static void start(Context context, String backend) {
         if (context == null) return;
         Handler handler = new Handler(Looper.getMainLooper());
-        MediaProviderRuntime runtime = new MediaProviderRuntime(context, backend, handler);
-        handler.post(runtime::registerStatusReceiver);
-    }
-
-    @SuppressLint({"DiscouragedPrivateApi", "PrivateApi"})
-    private void registerStatusReceiver() {
-        try {
-            final Context app = appContext;
-            if (app == null) {
+        handler.post(() -> {
+            if (instance != null) {
+                if (!instance.backend.equals(backend)) {
+                    Log.w("FuseHide", "ignore competing Java runtime backend=" + backend);
+                }
                 return;
             }
-            StatusBroadcastReceiver receiver = new StatusBroadcastReceiver(
-                    app instanceof android.content.ContextWrapper
-                            ? (android.content.ContextWrapper) app
-                            : new android.content.ContextWrapper(app),
-                    0,
-                    backend);
-            IntentFilter filter = new IntentFilter(ACTION_GET_STATUS);
-            if (Build.VERSION.SDK_INT >= 33) {
-                app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
-            } else {
-                ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_EXPORTED);
+            try {
+                Context app = context.getApplicationContext();
+                instance = new MediaProviderRuntime(app != null ? app : context, backend, handler);
+                instance.registerStatusReceiver();
+            } catch (Throwable th) {
+                Log.e("FuseHide", "start Java runtime", th);
             }
+        });
+    }
 
+    private void registerStatusReceiver() {
+        startAttempts++;
+        final Context app = appContext;
+        try {
             BroadcastReceiver configReceiver = new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
-                    final PendingResult pendingResult = goAsync();
-                    final String requestedToken = intent.getStringExtra(HideConfigStore.EXTRA_RELOAD_TOKEN);
-                    new Thread(() -> {
-                                final android.os.Bundle bundle = HideConfigStore.loadViaProviderBundle(app);
-                                final String providerToken = HideConfigStore.reloadTokenFromBundle(bundle);
-                                final boolean providerTokenMatches =
-                                        requestedToken != null && requestedToken.equals(providerToken);
-                                if (bundle != null && providerTokenMatches) {
-                                    ConfigReloadHelper.finishConfigReload(
-                                            app, requestedToken, bundle, "provider", pendingResult);
-                                    return;
-                                }
-                                HideConfigStore.requestInjectedProcessConfigBundle(
-                                        app,
-                                        fallbackBundle -> ConfigReloadHelper.finishConfigReload(
-                                                app,
-                                                requestedToken,
-                                                fallbackBundle,
-                                                "broadcast_fallback",
-                                                pendingResult));
-                            })
-                            .start();
+                    if (!started || intent == null) return;
+                    // The reload ACK is a separate token-based broadcast. Do not
+                    // keep a PendingResult open across provider IO or invalidation waits.
+                    try {
+                        configReload.requestReload(intent.getStringExtra(HideConfigStore.EXTRA_RELOAD_TOKEN));
+                    } catch (Throwable th) {
+                        Log.e("FuseHide", "request config reload", th);
+                    }
                 }
             };
             IntentFilter configFilter = new IntentFilter(HideConfigStore.ACTION_RELOAD_HIDE_CONFIG);
-            if (Build.VERSION.SDK_INT >= 33) {
-                app.registerReceiver(configReceiver, configFilter, Context.RECEIVER_EXPORTED);
-            } else {
-                ContextCompat.registerReceiver(app, configReceiver, configFilter, ContextCompat.RECEIVER_EXPORTED);
-            }
+            receivers.register(configReceiver, configFilter, true);
 
             BroadcastReceiver queryReceiver = new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
-                    final String queryToken = intent.getStringExtra(HideConfigStore.EXTRA_QUERY_TOKEN);
-                    final HideConfig config = ConfigReloadHelper.currentNativeHideConfig();
-                    Intent reply = new Intent(HideConfigStore.ACTION_SET_APPLIED_HIDE_CONFIG)
-                            .setPackage(APP_PACKAGE)
-                            .putExtra(HideConfigStore.EXTRA_QUERY_TOKEN, queryToken)
-                            .putExtras(HideConfigStore.toBundle(config));
-                    app.sendBroadcast(reply);
-                    Log.d("FuseHide", "reported applied hide config queryToken=" + queryToken);
+                    if (!started || intent == null) return;
+                    try {
+                        final String queryToken = intent.getStringExtra(HideConfigStore.EXTRA_QUERY_TOKEN);
+                        final HideConfig config = ConfigReloadHelper.currentNativeHideConfig();
+                        Intent reply = new Intent(HideConfigStore.ACTION_SET_APPLIED_HIDE_CONFIG)
+                                .setPackage(APP_PACKAGE)
+                                .putExtra(HideConfigStore.EXTRA_QUERY_TOKEN, queryToken)
+                                .putExtras(HideConfigStore.toBundle(config));
+                        app.sendBroadcast(reply);
+                        Log.d("FuseHide", "reported applied hide config queryToken=" + queryToken);
+                    } catch (Throwable th) {
+                        Log.e("FuseHide", "query applied config", th);
+                    }
                 }
             };
             IntentFilter queryFilter = new IntentFilter(HideConfigStore.ACTION_GET_APPLIED_HIDE_CONFIG);
-            if (Build.VERSION.SDK_INT >= 33) {
-                app.registerReceiver(queryReceiver, queryFilter, Context.RECEIVER_EXPORTED);
-            } else {
-                ContextCompat.registerReceiver(app, queryReceiver, queryFilter, ContextCompat.RECEIVER_EXPORTED);
-            }
+            receivers.register(queryReceiver, queryFilter, true);
 
             BroadcastReceiver systemStateReceiver = new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
+                    if (!started || intent == null) return;
                     final String action = intent != null ? intent.getAction() : null;
                     configReload.onSystemStateChanged(action);
                 }
@@ -138,18 +125,14 @@ public final class MediaProviderRuntime {
             systemFilter.addAction(Intent.ACTION_LOCKED_BOOT_COMPLETED);
             systemFilter.addAction(Intent.ACTION_BOOT_COMPLETED);
             systemFilter.addAction(Intent.ACTION_USER_UNLOCKED);
-            if (Build.VERSION.SDK_INT >= 33) {
-                app.registerReceiver(systemStateReceiver, systemFilter, Context.RECEIVER_NOT_EXPORTED);
-            } else {
-                ContextCompat.registerReceiver(
-                        app, systemStateReceiver, systemFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
-            }
+            receivers.register(systemStateReceiver, systemFilter, false);
 
             // The native uid-rule caches depend on PackageManager's package set, not only on the
             // serialized hide config pushed through the provider.
             BroadcastReceiver packageStateReceiver = new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
+                    if (!started || intent == null) return;
                     final String action = intent != null ? intent.getAction() : null;
                     if (action == null) {
                         return;
@@ -162,26 +145,44 @@ public final class MediaProviderRuntime {
                     final String pkg =
                             intent.getData() != null ? intent.getData().getSchemeSpecificPart() : null;
                     final String reason = pkg == null ? action : action + ":" + pkg;
-                    HideConfigNativeBridge.notifyPackageSetChanged(reason);
-                    Log.d("FuseHide", "package set changed reason=" + reason);
+                    try {
+                        HideConfigNativeBridge.notifyPackageSetChanged(reason);
+                        Log.d("FuseHide", "package set changed reason=" + reason);
+                    } catch (Throwable th) {
+                        Log.e("FuseHide", "notify package set changed", th);
+                    }
                 }
             };
             IntentFilter packageFilter = new IntentFilter();
             packageFilter.addAction(Intent.ACTION_PACKAGE_ADDED);
             packageFilter.addAction(Intent.ACTION_PACKAGE_REMOVED);
             packageFilter.addDataScheme("package");
-            if (Build.VERSION.SDK_INT >= 33) {
-                app.registerReceiver(packageStateReceiver, packageFilter, Context.RECEIVER_NOT_EXPORTED);
-            } else {
-                ContextCompat.registerReceiver(
-                        app, packageStateReceiver, packageFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
-            }
+            receivers.register(packageStateReceiver, packageFilter, false);
+            // Register status last, so partially registered runtimes never advertise readiness.
+            StatusBroadcastReceiver receiver = new StatusBroadcastReceiver(
+                    app instanceof android.content.ContextWrapper
+                            ? (android.content.ContextWrapper) app
+                            : new android.content.ContextWrapper(app),
+                    0,
+                    backend);
+            IntentFilter filter = new IntentFilter(ACTION_GET_STATUS);
+            receivers.register(receiver, filter, true);
 
-            DebugLogSettings.registerInjectedProcess(app);
-            configReload.startConfigReload("initial");
-            Log.d("FuseHide", "registered");
         } catch (Throwable th) {
             Log.e("FuseHide", "register", th);
+            // Never retry over partially registered receivers whose ownership is uncertain.
+            if (receivers.rollback() && startAttempts < MAX_START_ATTEMPTS) {
+                mainHandler.postDelayed(this::registerStatusReceiver, 1000);
+            }
+            return;
         }
+        started = true;
+        try {
+            DebugLogSettings.registerInjectedProcess(app);
+        } catch (Throwable th) {
+            Log.e("FuseHide", "register debug settings", th);
+        }
+        configReload.startConfigReload("initial");
+        Log.d("FuseHide", "registered");
     }
 }

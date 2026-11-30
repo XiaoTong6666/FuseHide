@@ -68,26 +68,14 @@ object HideConfigStore {
     private const val KEY_SNAPSHOT_VERSION = "snapshot_version"
     private const val REQUEST_TIMEOUT_MS = 3000L
 
-    private var snapshotRestoredInProcess = false
-
     private val providerUri: Uri = Uri.parse("content://$AUTHORITY")
 
     private fun snapshotContext(context: Context): Context = context.createDeviceProtectedStorageContext()
 
     private fun hasValidSnapshot(prefs: android.content.SharedPreferences): Boolean = prefs.getInt(KEY_SNAPSHOT_VERSION, 0) == SNAPSHOT_VERSION
 
-    private fun hasMatchingReloadToken(lhs: Bundle?, rhs: Bundle?): Boolean {
-        val lhsToken = reloadTokenFromBundle(lhs)
-        val rhsToken = reloadTokenFromBundle(rhs)
-        return !lhsToken.isNullOrEmpty() && lhsToken == rhsToken
-    }
-
     fun interface ConfigBundleCallback {
         fun onBundle(bundle: Bundle?)
-    }
-
-    fun interface ReloadConfigCallback {
-        fun onResult(applied: Boolean)
     }
 
     @JvmStatic
@@ -367,6 +355,7 @@ object HideConfigStore {
         val finished = AtomicBoolean(false)
         val mainHandler = Handler(Looper.getMainLooper())
         lateinit var receiver: BroadcastReceiver
+        lateinit var timeout: Runnable
         val replyPendingIntent = PendingIntent.getBroadcast(
             appContext,
             requestToken.hashCode(),
@@ -378,10 +367,18 @@ object HideConfigStore {
             if (!finished.compareAndSet(false, true)) {
                 return
             }
-            replyPendingIntent.cancel()
+            mainHandler.removeCallbacks(timeout)
+            try {
+                replyPendingIntent.cancel()
+            } catch (t: Throwable) {
+                Log.w("FuseHide", "cancel config reply", t)
+            }
             try {
                 appContext.unregisterReceiver(receiver)
-            } catch (_: Throwable) {
+            } catch (_: IllegalArgumentException) {
+                // Registration itself may have failed.
+            } catch (t: Throwable) {
+                Log.w("FuseHide", "unregister config reply", t)
             }
             callback.onBundle(bundle)
         }
@@ -391,90 +388,39 @@ object HideConfigStore {
                 if (intent?.action != replyAction) {
                     return
                 }
-                val responseToken = intent.getStringExtra(EXTRA_QUERY_TOKEN)
-                if (responseToken != requestToken) {
-                    return
+                val bundle = try {
+                    if (intent.getStringExtra(EXTRA_QUERY_TOKEN) != requestToken) return
+                    intent.extras?.let { Bundle(it) }
+                } catch (t: Throwable) {
+                    Log.e("FuseHide", "read config reply", t)
+                    null
                 }
-                finish(intent.extras?.let { Bundle(it) })
+                finish(bundle)
             }
         }
 
-        val filter = IntentFilter(replyAction)
-        if (Build.VERSION.SDK_INT >= 33) {
-            appContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            ContextCompat.registerReceiver(appContext, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
-        }
-
-        mainHandler.postDelayed({ finish(null) }, REQUEST_TIMEOUT_MS)
-
-        appContext.sendBroadcast(
-            Intent(ACTION_REQUEST_HIDE_CONFIG)
-                .setComponent(ComponentName(APP_PACKAGE, "$APP_PACKAGE.config.HideConfigRequestReceiver"))
-                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
-                .putExtra(EXTRA_QUERY_TOKEN, requestToken)
-                .putExtra(EXTRA_REPLY_PENDING_INTENT, replyPendingIntent),
-        )
-        Log.d("FuseHide", "requested hide config queryToken=$requestToken")
-    }
-
-    @JvmStatic
-    fun reloadInjectedProcessConfig(context: Context): Boolean = reloadInjectedProcessConfig(context, null)
-
-    @JvmStatic
-    fun reloadInjectedProcessConfig(
-        context: Context,
-        callback: ReloadConfigCallback?,
-    ): Boolean {
-        val localSnapshotBundle = loadInjectedProcessSnapshotBundle(context)
-        val snapshotApplied = synchronized(this) {
-            if (snapshotRestoredInProcess) {
-                true
+        timeout = Runnable { finish(null) }
+        try {
+            val filter = IntentFilter(replyAction)
+            if (Build.VERSION.SDK_INT >= 33) {
+                appContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
             } else {
-                applyBundleToNative(localSnapshotBundle).also { applied ->
-                    snapshotRestoredInProcess = applied
-                    if (applied) Log.d("FuseHide", "initial config loaded from media snapshot")
-                }
-            }
-        }
-        val providerBundle = loadViaProviderBundle(context)
-        val providerApplied = when {
-            providerBundle == null -> false
-
-            snapshotApplied && hasMatchingReloadToken(localSnapshotBundle, providerBundle) -> {
-                Log.d("FuseHide", "provider config matches local snapshot token=${reloadTokenFromBundle(providerBundle)}")
-                true
+                ContextCompat.registerReceiver(appContext, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
             }
 
-            else -> applyBundleToNative(providerBundle)
+            mainHandler.postDelayed(timeout, REQUEST_TIMEOUT_MS)
+            appContext.sendBroadcast(
+                Intent(ACTION_REQUEST_HIDE_CONFIG)
+                    .setComponent(ComponentName(APP_PACKAGE, "$APP_PACKAGE.config.HideConfigRequestReceiver"))
+                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                    .putExtra(EXTRA_QUERY_TOKEN, requestToken)
+                    .putExtra(EXTRA_REPLY_PENDING_INTENT, replyPendingIntent),
+            )
+            Log.d("FuseHide", "requested hide config queryToken=$requestToken")
+        } catch (t: Throwable) {
+            Log.e("FuseHide", "request hide config", t)
+            finish(null)
         }
-        if (providerApplied) {
-            fromBundle(providerBundle)?.let {
-                saveInjectedProcessSnapshot(context, it, reloadTokenFromBundle(providerBundle))
-            }
-            callback?.onResult(true)
-            return true
-        }
-        requestInjectedProcessConfigBundle(context) { bundle ->
-            val applied = when {
-                bundle == null -> false
-
-                snapshotApplied && hasMatchingReloadToken(localSnapshotBundle, bundle) -> {
-                    Log.d("FuseHide", "fallback config matches local snapshot token=${reloadTokenFromBundle(bundle)}")
-                    true
-                }
-
-                else -> applyBundleToNative(bundle)
-            }
-            if (applied) {
-                fromBundle(bundle)?.let {
-                    saveInjectedProcessSnapshot(context, it, reloadTokenFromBundle(bundle))
-                }
-            }
-            Log.d("FuseHide", "initial config fallback applied=$applied snapshotApplied=$snapshotApplied")
-            callback?.onResult(applied)
-        }
-        return snapshotApplied
     }
 
     fun sendReloadBroadcast(context: Context, reloadToken: String) {

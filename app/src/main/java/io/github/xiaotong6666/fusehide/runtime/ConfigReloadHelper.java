@@ -16,15 +16,18 @@
 
 package io.github.xiaotong6666.fusehide.runtime;
 
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Bundle;
 import android.os.Handler;
 import android.util.Log;
 import io.github.xiaotong6666.fusehide.config.HideConfig;
 import io.github.xiaotong6666.fusehide.config.HideConfigNativeBridge;
 import io.github.xiaotong6666.fusehide.config.HideConfigStore;
 import io.github.xiaotong6666.fusehide.config.PackageHideRule;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 final class ConfigReloadHelper {
     private static final String APP_PACKAGE = io.github.xiaotong6666.fusehide.BuildConfig.APPLICATION_ID;
@@ -33,16 +36,32 @@ final class ConfigReloadHelper {
 
     private final Handler mainHandler;
     private final Context appContext;
+    // Lifecycle/queue state belongs to the main looper. Only the generation is
+    // read by the worker; all native configuration writes run on that worker.
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "FuseHide-config"));
+    private volatile long generation;
+    private Request active;
+    private Request pending;
     private boolean configLoadCompleted;
-    private boolean configLoadInFlight;
     private boolean reloadAfterUnlock;
     private int pendingConfigRetryCount;
-    private final Runnable configRetryRunnable = new Runnable() {
-        @Override
-        public void run() {
-            startConfigReload("delayed_retry_" + pendingConfigRetryCount);
+    // Worker-owned: never restore an old snapshot over a successfully applied config.
+    private boolean configApplied;
+    private String appliedToken;
+    private final Runnable configRetryRunnable = () -> startConfigReload("delayed_retry_" + pendingConfigRetryCount);
+
+    private static final class Request {
+        final long generation;
+        final String source;
+        final String token;
+        final AtomicBoolean finished = new AtomicBoolean();
+
+        Request(long generation, String source, String token) {
+            this.generation = generation;
+            this.source = source;
+            this.token = token;
         }
-    };
+    }
 
     ConfigReloadHelper(Context context, Handler mainHandler) {
         this.appContext = context;
@@ -94,107 +113,205 @@ final class ConfigReloadHelper {
                 .putExtra(HideConfigStore.EXTRA_RELOAD_MESSAGE, message));
     }
 
-    static void finishConfigReload(
-            Context context,
-            String requestedToken,
-            android.os.Bundle bundle,
-            String source,
-            BroadcastReceiver.PendingResult pendingResult) {
+    private boolean isCurrent(Request request) {
+        return !request.finished.get() && request.generation == generation;
+    }
+
+    private boolean applyConfig(Request request, Bundle bundle) {
+        if (!isCurrent(request) || !HideConfigStore.applyBundleToNative(bundle)) return false;
+        configApplied = true;
+        appliedToken = HideConfigStore.reloadTokenFromBundle(bundle);
+        return true;
+    }
+
+    private void runRequest(Request request) {
         try {
-            final HideConfig config = HideConfigStore.fromBundle(bundle);
-            final String bundleToken = HideConfigStore.reloadTokenFromBundle(bundle);
-            final boolean tokenMatches = requestedToken != null && requestedToken.equals(bundleToken);
-            boolean applied = false;
-            String message;
-            if (bundle == null || config == null) {
-                message = "hide config unavailable";
-            } else if (!tokenMatches) {
-                message = "reload token mismatch";
-            } else {
-                applied = HideConfigStore.applyBundleToNative(bundle);
-                if (applied) {
-                    applied = HideConfigStore.saveInjectedProcessSnapshot(context, config, bundleToken);
-                    if (applied) {
-                        final boolean notificationsFinished = HideConfigNativeBridge.waitForHideInvalidations(12000);
-                        final boolean callbacksCovered = HideConfigNativeBridge.hasCompleteFuseCallbackCoverage();
-                        message = !callbacksCovered
-                                ? "config applied; FUSE callback coverage incomplete"
-                                : notificationsFinished
-                                        ? "config applied; invalidation notifications finished (not atomic)"
-                                        : "config applied; invalidation pending or failed";
-                        applied = callbacksCovered && notificationsFinished;
-                    } else {
-                        message = "snapshot save failed";
-                    }
-                } else {
-                    message = "apply failed";
+            if (!isCurrent(request)) {
+                finish(request, false, false, "superseded", request.source, false);
+                return;
+            }
+            if (request.token == null && !configApplied) {
+                Bundle snapshot = HideConfigStore.loadInjectedProcessSnapshotBundle(appContext);
+                if (applyConfig(request, snapshot)) {
+                    Log.d("FuseHide", "initial config loaded from media snapshot");
                 }
             }
-            sendConfigStatus(context, requestedToken, applied, message);
-            Log.d(
-                    "FuseHide",
-                    "config reload source=" + source + " ready=" + applied + " tokenMatches=" + tokenMatches
-                            + " message=" + message);
-        } finally {
-            pendingResult.finish();
+            Bundle provider = HideConfigStore.loadViaProviderBundle(appContext);
+            if (!isCurrent(request)) {
+                finish(request, false, false, "superseded", request.source, false);
+                return;
+            }
+            if (request.token == null) {
+                if (provider != null && applyInitial(request, provider, "provider")) return;
+            } else if (request.token.equals(HideConfigStore.reloadTokenFromBundle(provider))) {
+                applyExplicit(request, provider, "provider");
+                return;
+            }
+            // A fallback can complete on the main looper. Re-enter the same worker,
+            // and keep the logical request active until it has finished.
+            HideConfigStore.requestInjectedProcessConfigBundle(
+                    appContext,
+                    bundle -> worker.execute(() -> {
+                        if (request.finished.get()) return;
+                        try {
+                            if (request.token == null) {
+                                if (!applyInitial(request, bundle, "broadcast_fallback")) {
+                                    finish(request, false, false, "hide config unavailable", request.source, false);
+                                }
+                            } else {
+                                applyExplicit(request, bundle, "broadcast_fallback");
+                            }
+                        } catch (Throwable th) {
+                            fail(request, th);
+                        }
+                    }));
+        } catch (Throwable th) {
+            fail(request, th);
         }
     }
 
-    private void onConfigReloadFinished(String source, boolean applied) {
-        configLoadInFlight = false;
-        if (reloadAfterUnlock) {
-            reloadAfterUnlock = false;
-            pendingConfigRetryCount = 0;
-            mainHandler.removeCallbacks(configRetryRunnable);
-            startConfigReload("user_unlocked_pending");
+    private boolean applyInitial(Request request, Bundle bundle, String source) {
+        if (!isCurrent(request)) {
+            finish(request, false, false, "superseded", source, false);
+            return true;
+        }
+        HideConfig config = HideConfigStore.fromBundle(bundle);
+        if (config == null) return false;
+        String token = HideConfigStore.reloadTokenFromBundle(bundle);
+        boolean same = token != null && !token.isEmpty() && configApplied && token.equals(appliedToken);
+        if (!same && !applyConfig(request, bundle)) return false;
+        if (isCurrent(request)) {
+            HideConfigStore.saveInjectedProcessSnapshot(appContext, config, token);
+        }
+        if (source.equals("broadcast_fallback")) {
+            Log.d("FuseHide", "initial config fallback applied=true");
+        }
+        finish(request, true, true, "initial config applied", source, false);
+        return true;
+    }
+
+    private void applyExplicit(Request request, Bundle bundle, String source) {
+        HideConfig config = HideConfigStore.fromBundle(bundle);
+        String bundleToken = HideConfigStore.reloadTokenFromBundle(bundle);
+        boolean matches = request.token.equals(bundleToken);
+        if (!isCurrent(request)) {
+            finish(request, false, false, "superseded", source, matches);
             return;
         }
-        if (applied) {
-            configLoadCompleted = true;
-            pendingConfigRetryCount = 0;
-            mainHandler.removeCallbacks(configRetryRunnable);
-            Log.d("FuseHide", "config reload source=" + source + " applied=true");
-            return;
+        boolean nativeApplied = false;
+        boolean ready = false;
+        String message;
+        if (bundle == null || config == null) {
+            message = "hide config unavailable";
+        } else if (!matches) {
+            message = "reload token mismatch";
+        } else if (!(nativeApplied = applyConfig(request, bundle))) {
+            message = "apply failed";
+        } else if (!isCurrent(request)) {
+            message = "superseded";
+        } else if (!HideConfigStore.saveInjectedProcessSnapshot(appContext, config, bundleToken)) {
+            message = "snapshot save failed";
+        } else {
+            boolean notificationsFinished = HideConfigNativeBridge.waitForHideInvalidations(12000);
+            boolean callbacksCovered = HideConfigNativeBridge.hasCompleteFuseCallbackCoverage();
+            message = !callbacksCovered
+                    ? "config applied; FUSE callback coverage incomplete"
+                    : notificationsFinished
+                            ? "config applied; invalidation notifications finished (not atomic)"
+                            : "config applied; invalidation pending or failed";
+            ready = callbacksCovered && notificationsFinished;
         }
-        Log.d("FuseHide", "config reload source=" + source + " applied=false");
-        scheduleConfigRetry(source);
+        finish(request, nativeApplied, ready, message, source, matches);
+    }
+
+    private void fail(Request request, Throwable th) {
+        Log.e("FuseHide", "config reload failed source=" + request.source, th);
+        finish(request, false, false, "config reload failed", request.source, false);
+    }
+
+    private void finish(
+            Request request, boolean applied, boolean ready, String message, String source, boolean matches) {
+        if (!request.finished.compareAndSet(false, true)) return;
+        mainHandler.post(() -> {
+            if (active != request) return;
+            active = null;
+            boolean current = request.generation == generation;
+            if (request.token != null) {
+                try {
+                    sendConfigStatus(appContext, request.token, current && ready, current ? message : "superseded");
+                } catch (Throwable th) {
+                    Log.e("FuseHide", "send config status", th);
+                }
+                Log.d(
+                        "FuseHide",
+                        "config reload source=" + source + " ready=" + (current && ready) + " tokenMatches=" + matches
+                                + " message=" + (current ? message : "superseded"));
+            }
+            if (current && applied) {
+                configLoadCompleted = true;
+                pendingConfigRetryCount = 0;
+                mainHandler.removeCallbacks(configRetryRunnable);
+            }
+            if (pending != null) {
+                Request next = pending;
+                pending = null;
+                dispatch(next);
+            } else if (reloadAfterUnlock) {
+                reloadAfterUnlock = false;
+                configLoadCompleted = false;
+                pendingConfigRetryCount = 0;
+                startConfigReload("user_unlocked_pending");
+            } else if (!configLoadCompleted) {
+                scheduleConfigRetry(request.source);
+            }
+            if (request.token == null) {
+                Log.d("FuseHide", "config reload source=" + request.source + " applied=" + (current && applied));
+            }
+        });
+    }
+
+    private void dispatch(Request request) {
+        active = request;
+        worker.execute(() -> runRequest(request));
     }
 
     private void scheduleConfigRetry(String source) {
-        if (appContext == null || configLoadCompleted) {
+        if (configLoadCompleted || pendingConfigRetryCount >= CONFIG_MAX_RETRIES) {
+            if (!configLoadCompleted) Log.w("FuseHide", "config retry exhausted source=" + source);
             return;
         }
-        if (pendingConfigRetryCount >= CONFIG_MAX_RETRIES) {
-            Log.w("FuseHide", "config retry exhausted source=" + source);
-            return;
-        }
-        pendingConfigRetryCount += 1;
+        pendingConfigRetryCount++;
         mainHandler.removeCallbacks(configRetryRunnable);
         mainHandler.postDelayed(configRetryRunnable, CONFIG_RETRY_DELAY_MS);
         Log.d(
                 "FuseHide",
-                "scheduled config retry source="
-                        + source
-                        + " attempt="
-                        + pendingConfigRetryCount
-                        + " delayMs="
+                "scheduled config retry source=" + source + " attempt=" + pendingConfigRetryCount + " delayMs="
                         + CONFIG_RETRY_DELAY_MS);
     }
 
     void startConfigReload(String source) {
-        final Context context = appContext;
-        if (context == null || configLoadCompleted || configLoadInFlight) {
-            return;
+        if (configLoadCompleted || active != null) return;
+        dispatch(new Request(++generation, source, null));
+    }
+
+    void requestReload(String token) {
+        if (token == null || token.isEmpty()) return;
+        if ((active != null && token.equals(active.token) && pending == null)
+                || (pending != null && token.equals(pending.token))) return;
+        mainHandler.removeCallbacks(configRetryRunnable);
+        Request next = new Request(++generation, "explicit", token);
+        if (active == null) {
+            dispatch(next);
+        } else {
+            // At most one waiting reload. The current worker may finish an in-flight
+            // native call, but it cannot apply anything after the newer request runs.
+            pending = next;
         }
-        configLoadInFlight = true;
-        HideConfigStore.reloadInjectedProcessConfig(context, applied -> onConfigReloadFinished(source, applied));
     }
 
     void onSystemStateChanged(String action) {
-        if (action == null || configLoadCompleted) {
-            return;
-        }
-        if (Intent.ACTION_USER_UNLOCKED.equals(action) && configLoadInFlight) {
+        if (action == null || configLoadCompleted) return;
+        if (Intent.ACTION_USER_UNLOCKED.equals(action) && active != null) {
             reloadAfterUnlock = true;
             return;
         }

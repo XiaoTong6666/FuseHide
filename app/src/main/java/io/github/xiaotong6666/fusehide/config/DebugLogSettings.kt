@@ -114,6 +114,7 @@ object DebugLogSettings {
                 }, "FuseHide-debug-refresh").start()
             }
         }
+        var registered = false
         try {
             // An exported receiver without a sender permission lets arbitrary apps
             // create unbounded binder queries/threads in MediaProvider. Check a
@@ -126,6 +127,7 @@ object DebugLogSettings {
                 null,
                 ContextCompat.RECEIVER_EXPORTED,
             )
+            registered = true
             // Keep the system lifecycle broadcast separate: it does not carry
             // FuseHide's signature permission and is not exported to apps.
             ContextCompat.registerReceiver(
@@ -135,7 +137,18 @@ object DebugLogSettings {
                 ContextCompat.RECEIVER_NOT_EXPORTED,
             )
         } catch (t: Throwable) {
-            injectedReceiverRegistered.set(false)
+            // Both filters belong to the same receiver. If the second registration
+            // fails, remove the first before allowing another registration attempt.
+            if (registered) {
+                try {
+                    app.unregisterReceiver(receiver)
+                    injectedReceiverRegistered.set(false)
+                } catch (rollback: Throwable) {
+                    Log.e("FuseHide", "debug receiver rollback failed", rollback)
+                }
+            } else {
+                injectedReceiverRegistered.set(false)
+            }
             Log.e("FuseHide", "failed to register native debug logging receiver", t)
             return
         }
