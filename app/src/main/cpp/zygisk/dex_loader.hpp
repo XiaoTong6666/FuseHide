@@ -22,5 +22,7 @@ bool PreloadInjectedDex(JNIEnv* env, int dexDirFd);
 // Registers JNI methods from the loaded libfusehide.so via dlsym.
 bool RegisterAllNativeMethods(JNIEnv* env);
 
-// Starts ZygiskEntry via reflection after libfuse_jni.so is loaded.
-bool StartInjectedJava(JNIEnv* env);
+// Called only on the Java initialization worker. Retry only while the
+// Application is absent, not after a partial or failed entry invocation.
+enum class JavaStartResult { kApplicationNotReady, kDispatched, kFailed };
+JavaStartResult StartInjectedJava(JNIEnv* env);

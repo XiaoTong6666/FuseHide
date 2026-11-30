@@ -19,6 +19,7 @@
 #include <dlfcn.h>
 #include <jni.h>
 #include <link.h>
+#include <pthread.h>
 
 #include <atomic>
 #include <chrono>
@@ -44,7 +45,6 @@ constexpr char kFuseHideMarker[] = "libfusehide.so";
 
 using LoaderDlopen = void* (*)(const char*, int, const void*);
 using LoaderDlopenExt = void* (*)(const char*, int, const android_dlextinfo*, const void*);
-using JniOnLoad = jint (*)(JavaVM*, void*);
 using NativeInit = void* (*)(void*);
 using PostNativeInit = void (*)(const char*, void*);
 
@@ -73,13 +73,20 @@ struct TargetLoadScope {
 enum class FuseHideInitState : uint8_t {
     kNotStarted,
     kInitializing,
-    kReady,
+    kNativeCallbackCompleted,
     kSkippedForNativeFramework,
-    // JNI_OnLoad may already have made irreversible changes. Do not rerun it
-    // after a partial native initialization failure.
-    kFailedAfterJni,
+    // Binding is one-shot; never retry over a partially bound native host.
+    kNativeFailed,
 };
 std::atomic<FuseHideInitState> gFuseHideInitState{FuseHideInitState::kNotStarted};
+enum class JavaInitState : uint8_t {
+    kNotStarted,
+    kStarting,
+    kBridgeReady,
+    kEntryDispatched,
+    kFailed
+};
+std::atomic<JavaInitState> gJavaInitState{JavaInitState::kNotStarted};
 
 bool HasOtherFuseHideRuntime() {
     struct SearchState {
@@ -112,53 +119,81 @@ bool HasOtherFuseHideRuntime() {
 }
 
 bool IsInitializationFinished(FuseHideInitState state) {
-    return state == FuseHideInitState::kReady || state == FuseHideInitState::kFailedAfterJni ||
+    return state == FuseHideInitState::kNativeCallbackCompleted ||
+           state == FuseHideInitState::kNativeFailed ||
            state == FuseHideInitState::kSkippedForNativeFramework;
 }
 
-bool GetJniEnv(JNIEnv** env, bool* attached) {
-    if (gVm == nullptr || env == nullptr || attached == nullptr) {
-        return false;
+void* InitializeJavaWorker(void*) {
+    JNIEnv* env = nullptr;
+    if (gVm == nullptr || gVm->AttachCurrentThread(&env, nullptr) != JNI_OK || env == nullptr) {
+        gJavaInitState.store(JavaInitState::kFailed, std::memory_order_release);
+        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
+                            "failed to attach Java initialization worker");
+        return nullptr;
     }
-    *attached = false;
-    const jint result = gVm->GetEnv(reinterpret_cast<void**>(env), JNI_VERSION_1_6);
-    if (result == JNI_OK) {
-        return true;
+    struct Detach {
+        ~Detach() {
+            gVm->DetachCurrentThread();
+        }
+    } detach;
+    if (!RegisterAllNativeMethods(env)) {
+        gJavaInitState.store(JavaInitState::kFailed, std::memory_order_release);
+        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
+                            "Java bridge unavailable; status/config not verified");
+        return nullptr;
     }
-    if (result != JNI_EDETACHED || gVm->AttachCurrentThread(env, nullptr) != JNI_OK) {
-        return false;
+    gJavaInitState.store(JavaInitState::kBridgeReady, std::memory_order_release);
+    constexpr int kMaxAttempts = 101;
+    for (int attempt = 1; attempt <= kMaxAttempts; ++attempt) {
+        switch (StartInjectedJava(env)) {
+            case JavaStartResult::kDispatched:
+                // Java schedules receiver registration on the main looper.
+                // Dispatch does not certify runtime/config/session coverage.
+                gJavaInitState.store(JavaInitState::kEntryDispatched, std::memory_order_release);
+                __android_log_print(ANDROID_LOG_INFO, kLogTag,
+                                    "Java entry dispatched after %d attempts", attempt);
+                return nullptr;
+            case JavaStartResult::kFailed:
+                gJavaInitState.store(JavaInitState::kFailed, std::memory_order_release);
+                __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Java entry initialization failed");
+                return nullptr;
+            case JavaStartResult::kApplicationNotReady:
+                break;
+        }
+        if (attempt < kMaxAttempts)
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
-    *attached = true;
-    return true;
+    gJavaInitState.store(JavaInitState::kFailed, std::memory_order_release);
+    __android_log_print(ANDROID_LOG_ERROR, kLogTag,
+                        "timed out waiting for MediaProvider Application");
+    return nullptr;
 }
 
-void StartInjectedJavaWhenApplicationReady(JNIEnv* env) {
-    if (StartInjectedJava(env)) {
+void StartJavaInitializationWorker() {
+    auto expected = JavaInitState::kNotStarted;
+    if (!gJavaInitState.compare_exchange_strong(expected, JavaInitState::kStarting,
+                                                std::memory_order_acq_rel))
         return;
+
+    // RegisterNatives may acquire libnativeloader's namespace mutex, which
+    // OpenNativeLibrary can still hold on the original dlopen caller. This
+    // thread may wait for that lock; the caller must NEVER wait for this thread.
+    // pthread_create reports failure without terminating our -fno-exceptions DSO.
+    pthread_attr_t attr;
+    int error = pthread_attr_init(&attr);
+    if (error == 0) {
+        error = pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        if (error == 0) {
+            pthread_t worker;
+            error = pthread_create(&worker, &attr, InitializeJavaWorker, nullptr);
+        }
+        pthread_attr_destroy(&attr);
     }
-    std::thread([]() {
-        JNIEnv* workerEnv = nullptr;
-        if (gVm == nullptr || gVm->AttachCurrentThread(&workerEnv, nullptr) != JNI_OK ||
-            workerEnv == nullptr) {
-            __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                                "failed to attach Java initialization worker");
-            return;
-        }
-        constexpr int kMaxAttempts = 100;
-        for (int attempt = 1; attempt <= kMaxAttempts; ++attempt) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            if (StartInjectedJava(workerEnv)) {
-                __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                                    "Application ready after %d Java initialization attempts",
-                                    attempt);
-                gVm->DetachCurrentThread();
-                return;
-            }
-        }
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "timed out waiting for MediaProvider Application");
-        gVm->DetachCurrentThread();
-    }).detach();
+    if (error != 0) {
+        gJavaInitState.store(JavaInitState::kFailed, std::memory_order_release);
+        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "cannot start Java worker: %d", error);
+    }
 }
 
 void InitFuseHideOnFuseLoaded(const char* loadedLibrary, void* loadedHandle, LoadSource source) {
@@ -186,43 +221,14 @@ void InitFuseHideOnFuseLoaded(const char* loadedLibrary, void* loadedHandle, Loa
         return;
     }
 
-    JNIEnv* env = nullptr;
-    bool attached = false;
-    if (!GetJniEnv(&env, &attached)) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "failed to obtain JNIEnv");
-        // No module initialization has started: a later loader event may retry.
-        gFuseHideInitState.store(FuseHideInitState::kNotStarted, std::memory_order_release);
-        return;
-    }
-
-    auto jniOnLoad = reinterpret_cast<JniOnLoad>(dlsym(gFuseHideHandle, "JNI_OnLoad"));
-    if (jniOnLoad == nullptr) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "JNI_OnLoad not found in libfusehide.so");
-        gFuseHideInitState.store(FuseHideInitState::kFailedAfterJni, std::memory_order_release);
-        if (attached) {
-            gVm->DetachCurrentThread();
-        }
-        return;
-    }
-    // A failed JNI_OnLoad can already have registered methods or initialized
-    // native globals, so retrying the same library is not demonstrably safe.
-    if (jniOnLoad(gVm, nullptr) < JNI_VERSION_1_6) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "JNI_OnLoad failed for libfusehide.so");
-        gFuseHideInitState.store(FuseHideInitState::kFailedAfterJni, std::memory_order_release);
-        if (attached) {
-            gVm->DetachCurrentThread();
-        }
-        return;
-    }
-
+    // No JNI calls here. Even after __loader_android_dlopen_ext returns,
+    // the outer ART NativeLoader may still own its non-recursive namespace
+    // mutex. Keep the early native Session hook installation synchronous.
     auto nativeInitStrict = reinterpret_cast<NativeInit>(dlsym(gFuseHideHandle, "native_init_v3"));
     auto nativeInit = reinterpret_cast<NativeInit>(dlsym(gFuseHideHandle, "native_init"));
     if (nativeInitStrict == nullptr && nativeInit == nullptr) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "native_init not found in libfusehide.so");
-        gFuseHideInitState.store(FuseHideInitState::kFailedAfterJni, std::memory_order_release);
-        if (attached) {
-            gVm->DetachCurrentThread();
-        }
+        gFuseHideInitState.store(FuseHideInitState::kNativeFailed, std::memory_order_release);
         return;
     }
 
@@ -237,27 +243,16 @@ void InitFuseHideOnFuseLoaded(const char* loadedLibrary, void* loadedHandle, Loa
     auto postNativeInit = reinterpret_cast<PostNativeInit>(postInitAddress);
     if (postNativeInit == nullptr) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "native_init returned null");
-        gFuseHideInitState.store(FuseHideInitState::kFailedAfterJni, std::memory_order_release);
-        if (attached) {
-            gVm->DetachCurrentThread();
-        }
+        gFuseHideInitState.store(FuseHideInitState::kNativeFailed, std::memory_order_release);
         return;
     }
 
-    const bool javaBridgeReady = RegisterAllNativeMethods(env);
     postNativeInit(loadedLibrary, loadedHandle);
-    gFuseHideInitState.store(FuseHideInitState::kReady, std::memory_order_release);
-    if (javaBridgeReady) {
-        StartInjectedJavaWhenApplicationReady(env);
-    } else {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "Java bridge unavailable; status/config not verified");
-    }
-    __android_log_print(ANDROID_LOG_INFO, kLogTag, "FuseHide initialized after %s", loadedLibrary);
-
-    if (attached) {
-        gVm->DetachCurrentThread();
-    }
+    gFuseHideInitState.store(FuseHideInitState::kNativeCallbackCompleted,
+                             std::memory_order_release);
+    __android_log_print(ANDROID_LOG_INFO, kLogTag,
+                        "native initialization callback completed after %s", loadedLibrary);
+    StartJavaInitializationWorker();
 }
 
 void MaybeInitAfterLoad(const char* name, void* handle) {

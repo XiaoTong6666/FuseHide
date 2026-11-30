@@ -126,6 +126,18 @@ bool PreloadModuleRuntime(zygisk::Api* api, JNIEnv* env) {
         return false;
     }
 
+    // This library's JNI_OnLoad only records JavaVM for later FUSE requests.
+    // Initialize it before installing the loader GOT monitor, never from an
+    // android_dlopen_ext return callback that may still hold NativeLoader's
+    // namespace mutex. Preload already runs on the specialization JNI thread.
+    using JniOnLoad = jint (*)(JavaVM*, void*);
+    const auto onLoad = reinterpret_cast<JniOnLoad>(dlsym(gFuseHideHandle, "JNI_OnLoad"));
+    if (gVm == nullptr || onLoad == nullptr || onLoad(gVm, nullptr) < JNI_VERSION_1_6) {
+        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
+                            "preloaded native VM initialization failed");
+        return false;
+    }
+
     __android_log_print(ANDROID_LOG_INFO, kLogTag, "preloaded module runtime for abi=%s", kAbi);
     return true;
 }

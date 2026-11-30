@@ -244,62 +244,50 @@ bool RegisterAllNativeMethods(JNIEnv* env) {
     return true;
 }
 
-bool StartInjectedJava(JNIEnv* env) {
-    if (gDexLoader == nullptr) {
-        return false;
+JavaStartResult StartInjectedJava(JNIEnv* env) {
+    if (gDexLoader == nullptr)
+        return JavaStartResult::kFailed;
+
+    // MediaApplication may still be in <clinit> when the native loader
+    // returns. Only an absent Application is retryable; JNI exceptions or
+    // entry invocation failures are terminal to avoid partial initialization.
+    if (env->PushLocalFrame(16) != JNI_OK) {
+        if (env->ExceptionCheck())
+            env->ExceptionClear();
+        return JavaStartResult::kFailed;
     }
-    jclass entryClass = FindInDex(env, "io.github.xiaotong6666.fusehide.xposed.ZygiskEntry");
-    if (entryClass == nullptr) {
-        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "ZygiskEntry not found in injected dex");
-        return false;
-    }
-    // MediaProvider has an Application by the time its FUSE JNI library is loaded.
-    jclass activityThreadClass = env->FindClass("android/app/ActivityThread");
-    if (activityThreadClass == nullptr) {
+    const auto finish = [env](JavaStartResult result) {
         if (env->ExceptionCheck()) {
             env->ExceptionClear();
+            result = JavaStartResult::kFailed;
         }
-        env->DeleteLocalRef(entryClass);
-        return false;
-    }
+        env->PopLocalFrame(nullptr);
+        return result;
+    };
+    jclass activityThreadClass = env->FindClass("android/app/ActivityThread");
+    if (activityThreadClass == nullptr || env->ExceptionCheck())
+        return finish(JavaStartResult::kFailed);
     jmethodID currentApplication = env->GetStaticMethodID(activityThreadClass, "currentApplication",
                                                           "()Landroid/app/Application;");
-    if (currentApplication == nullptr) {
-        if (env->ExceptionCheck()) {
-            env->ExceptionClear();
-        }
-        env->DeleteLocalRef(activityThreadClass);
-        env->DeleteLocalRef(entryClass);
-        return false;
-    }
+    if (currentApplication == nullptr || env->ExceptionCheck())
+        return finish(JavaStartResult::kFailed);
     jobject context = env->CallStaticObjectMethod(activityThreadClass, currentApplication);
-    env->DeleteLocalRef(activityThreadClass);
-    if (context == nullptr) {
-        if (env->ExceptionCheck()) {
-            env->ExceptionClear();
-        }
-        env->DeleteLocalRef(entryClass);
-        return false;
-    }
+    if (env->ExceptionCheck())
+        return finish(JavaStartResult::kFailed);
+    if (context == nullptr)
+        return finish(JavaStartResult::kApplicationNotReady);
+
+    jclass entryClass = FindInDex(env, "io.github.xiaotong6666.fusehide.xposed.ZygiskEntry");
+    if (entryClass == nullptr || env->ExceptionCheck())
+        return finish(JavaStartResult::kFailed);
     jmethodID init = env->GetStaticMethodID(entryClass, "init", "(Landroid/content/Context;)V");
-    if (init == nullptr) {
-        if (env->ExceptionCheck()) {
-            env->ExceptionClear();
-        }
-        env->DeleteLocalRef(context);
-        env->DeleteLocalRef(entryClass);
-        return false;
-    }
+    if (init == nullptr || env->ExceptionCheck())
+        return finish(JavaStartResult::kFailed);
     env->CallStaticVoidMethod(entryClass, init, context);
     if (env->ExceptionCheck()) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "ZygiskEntry.init failed");
-        env->ExceptionClear();
-        env->DeleteLocalRef(context);
-        env->DeleteLocalRef(entryClass);
-        return false;
+        return finish(JavaStartResult::kFailed);
     }
     __android_log_print(ANDROID_LOG_INFO, kLogTag, "ZygiskEntry.init invoked");
-    env->DeleteLocalRef(context);
-    env->DeleteLocalRef(entryClass);
-    return true;
+    return finish(JavaStartResult::kDispatched);
 }
