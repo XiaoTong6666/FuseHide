@@ -1,18 +1,16 @@
-# FuseHide 1.230
+# FuseHide 1.232
 
-- **Version:** `1.230`
-- **VersionCode:** `230`
-- **Commit:** [`135947e`](https://github.com/XiaoTong6666/FuseHide/commit/135947ef0e07ebdcd3472c57086c47a9da592246)
-- **Build time:** `6m 31s`
-- **SHA256:** `7fe2b58240b05412251ad6433336f8ba58c47045feda8c47b43a7ce326a740a2`
+- **Version:** `1.232`
+- **VersionCode:** `232`
+- **Commit:** [`b7a83e6`](https://github.com/XiaoTong6666/FuseHide/commit/b7a83e6f291d12aae6ac42f5d30da017894bbfcf)
+- **Build time:** `5m 08s`
+- **SHA256:** `59647408e59fa96c01239a4762453f6ab98a44fc1bc5ec21038e2b69723e3b95`
 
 ## Message
 
 ```text
-fix(zygisk): avoid NativeLoader lock reentry during initialization, Meow
+fix(config): keep snapshots consistent and retry persistence, Meow
 
-在预加载阶段初始化 JavaVM，保留同步 Native Hook 安装，将 JNI 注册和 Java Runtime 启动移至独立线程，避免加载回调重入 NativeLoader 的命名空间锁。
-
-区分 Native 回调完成与 Java 初始化状态，仅在 Application 尚未就绪时重试。
+从同一份 Native 配置读取完整快照，避免多个 JNI getter 跨代际组合数据。在配置 worker 中有限重试快照持久化，不重复发布 Native 配置；被覆盖的 pending 请求返回 superseded。
 
 ```
