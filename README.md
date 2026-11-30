@@ -1,14 +1,14 @@
-# FuseHide 1.233
+# FuseHide 1.234
 
-- **Version:** `1.233`
-- **VersionCode:** `233`
-- **Commit:** [`5338294`](https://github.com/XiaoTong6666/FuseHide/commit/5338294a8ca5a7a2e9ba9ba3ed09eff87224bf94)
-- **Build time:** `5m 06s`
-- **SHA256:** `8bdeb140dd11fc1844a7e4288ba7c1bd5ee5656ff4d1d434f1cd5a251b3baebf`
+- **Version:** `1.234`
+- **VersionCode:** `234`
+- **Commit:** [`c215bff`](https://github.com/XiaoTong6666/FuseHide/commit/c215bff74678d2ddf3161eef9c617de7e81ca8d8)
+- **Build time:** `4m 20s`
+- **SHA256:** `643cd21ae470a4ca4216df302534415e995adabe23ee1cc3440786b414bcb77c`
 
 ## Message
 
 ```text
-fix(zygisk): restore disable marker when Xposed scope is active, Meow
+refactor(logging): unify Java and native logcat output, Meow
 
 ```
