@@ -35,6 +35,7 @@ data class HookStatusUiState(
     val hookedPackage: String?,
     val hookedPid: Int,
     val hookCheckCompleted: Boolean,
+    val runtimeCapabilityMessage: Int? = null,
 )
 
 enum class HookBackend {

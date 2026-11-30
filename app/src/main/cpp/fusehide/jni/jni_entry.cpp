@@ -13,89 +13,9 @@
 // limitations under the License.
 
 #include "fusehide/hooks/wrappers.hpp"
-#include "fusehide/native_callback_gate.hpp"
+#include "fusehide/runtime/native_runtime.hpp"
 
-#include <atomic>
 #include <chrono>
-#include <link.h>
-#include <thread>
-
-namespace {
-enum class NativeModuleInitState : uint8_t {
-    kUninitialized,
-    kInitializingV2,
-    kInitializingV3,
-    kReadyV2,
-    kReadyV3,
-};
-
-std::atomic<NativeModuleInitState> gNativeModuleInitState{NativeModuleInitState::kUninitialized};
-volatile bool gDisableFuseHooksForDiagnostic = false;
-int (*gNativeOwnerUnhook)(void*) = nullptr;
-fusehide::NativeCallbackGate gNativeCallbackGate;
-#if defined(__x86_64__)
-std::atomic_bool gXposedObserverStarted{false};
-
-bool HasLoadedFuseJni() {
-    bool loaded = false;
-    dl_iterate_phdr(
-        [](dl_phdr_info* info, size_t, void* state) -> int {
-            if (info && info->dlpi_name && std::strstr(info->dlpi_name, fusehide::kTargetLibrary)) {
-                *static_cast<bool*>(state) = true;
-                return 1;
-            }
-            return 0;
-        },
-        &loaded);
-    return loaded;
-}
-#endif
-
-bool BeginNativeModuleInit(NativeModuleInitState initializing, NativeModuleInitState ready) {
-    auto expected = NativeModuleInitState::kUninitialized;
-    if (gNativeModuleInitState.compare_exchange_strong(expected, initializing,
-                                                       std::memory_order_acq_rel)) {
-        return true;
-    }
-    if (expected != ready) {
-        // Do not let another native framework overwrite a live host's hook
-        // pointers or downgrade the strict v3 publisher to legacy v2.
-        __android_log_print(ANDROID_LOG_ERROR, fusehide::kLogTag,
-                            "native_init rejected conflicting or unfinished API binding");
-    }
-    return false;
-}
-}  // namespace
-
-extern "C" void PostNativeInit(const char* loadedLibrary, void*) {
-    if (!gNativeCallbackGate.TryEnter())
-        return;
-    struct CallbackExit {
-        ~CallbackExit() {
-            gNativeCallbackGate.Exit();
-        }
-    } exit;
-    if (loadedLibrary == nullptr ||
-        std::strstr(loadedLibrary, fusehide::kTargetLibrary) == nullptr) {
-        return;
-    }
-    if (gDisableFuseHooksForDiagnostic) {
-        return;
-    }
-    fusehide::InstallFuseHooks();
-}
-
-extern "C" void fusehide_close_loader_callback_admission() {
-    gNativeCallbackGate.CloseAdmission();
-}
-
-extern "C" bool fusehide_finish_loader_callback_drain() {
-    return gNativeCallbackGate.FinishDrain();
-}
-
-extern "C" uint32_t fusehide_loader_callback_in_flight() {
-    return gNativeCallbackGate.InFlight();
-}
 
 std::vector<std::string> JStringArrayToVector(JNIEnv* env, jobjectArray values) {
     std::vector<std::string> out;
@@ -206,51 +126,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
 JNIEXPORT jboolean JNICALL
 Java_io_github_xiaotong6666_fusehide_config_HideConfigNativeBridge_startXposedNativeHookObserver(
     JNIEnv*, jclass) {
-#if !defined(__x86_64__)
-    return JNI_FALSE;
-#else
-    // Vector's x86_64 native loader hook can fail closed on linker targets:
-    // it only offers ART quiescence, not whole-process stop-the-world.
-    // Observe loader metadata instead of weakening concurrent Dobby hooks.
-    const auto initState = gNativeModuleInitState.load(std::memory_order_acquire);
-    if (initState == NativeModuleInitState::kReadyV2) {
-        // Vector's dlopen hook is already bound. There is no need to start a
-        // competing ELF observer, and skipping it is not a capability failure.
-        // Actual per-Session callback coverage is checked separately.
-        __android_log_print(ANDROID_LOG_INFO, fusehide::kLogTag,
-                            "Xposed x64 native bootstrap: Native API v2 already bound");
-        return JNI_TRUE;
-    }
-    if (initState != NativeModuleInitState::kUninitialized) {
-        return JNI_FALSE;
-    }
-    if (gXposedObserverStarted.exchange(true, std::memory_order_acq_rel))
-        return true;
-    std::thread([]() {
-        constexpr unsigned kMaxChecks = 30000;
-        for (unsigned n = 0; n < kMaxChecks; ++n) {
-            if (gNativeModuleInitState.load(std::memory_order_acquire) !=
-                NativeModuleInitState::kUninitialized) {
-                __android_log_print(ANDROID_LOG_INFO, fusehide::kLogTag,
-                                    "Xposed phdr observer stopped: native host available");
-                return;
-            }
-            if (HasLoadedFuseJni()) {
-                __android_log_print(ANDROID_LOG_INFO, fusehide::kLogTag,
-                                    "Xposed phdr observer found libfuse_jni.so");
-                fusehide::InstallFuseHooks();
-                return;
-            }
-            std::this_thread::sleep_for(n < 10000 ? std::chrono::microseconds(200)
-                                                  : std::chrono::milliseconds(5));
-        }
-        __android_log_print(ANDROID_LOG_ERROR, fusehide::kLogTag,
-                            "Xposed phdr observer timed out; FUSE not hooked");
-    }).detach();
-    __android_log_print(ANDROID_LOG_INFO, fusehide::kLogTag,
-                        "Xposed phdr observer started (x64, without Native API)");
-    return JNI_TRUE;
-#endif
+    return fusehide::StartXposedLibraryObserver() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
@@ -392,10 +268,16 @@ Java_io_github_xiaotong6666_fusehide_config_HideConfigNativeBridge_setDebugLoggi
 
 // Package add/remove is observed from the injected MediaProvider process and forwarded here so the
 // native uid-rule caches track PackageManager-visible changes without a full config reload.
+JNIEXPORT jint JNICALL
+Java_io_github_xiaotong6666_fusehide_config_HideConfigNativeBridge_getRuntimeCapabilities(JNIEnv*,
+                                                                                          jclass) {
+    return static_cast<jint>(fusehide::GetRuntimeCapabilities());
+}
+
 JNIEXPORT jboolean JNICALL
 Java_io_github_xiaotong6666_fusehide_config_HideConfigNativeBridge_hasCompleteFuseCallbackCoverage(
     JNIEnv*, jclass) {
-    return fusehide::AllActiveSessionsHaveLowlevelCallbacks() ? JNI_TRUE : JNI_FALSE;
+    return fusehide::HasVerifiedSessionCoverage() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
@@ -512,34 +394,7 @@ extern "C" __attribute__((visibility("default"))) void* native_init(void* api) {
     if (entries == nullptr || entries->version != 2 || entries->hookFunc == nullptr) {
         return nullptr;
     }
-    if (!gNativeCallbackGate.TryEnter())
-        return nullptr;
-    struct InitExit {
-        ~InitExit() {
-            gNativeCallbackGate.Exit();
-        }
-    } init_exit;
-    if (!BeginNativeModuleInit(NativeModuleInitState::kInitializingV2,
-                               NativeModuleInitState::kReadyV2)) {
-        const bool sameHost = gNativeModuleInitState.load(std::memory_order_acquire) ==
-                                  NativeModuleInitState::kReadyV2 &&
-                              fusehide::gHookInstaller == entries->hookFunc &&
-                              gNativeOwnerUnhook == entries->unhookFunc;
-        if (!sameHost)
-            return nullptr;
-        __android_log_print(
-            ANDROID_LOG_INFO, fusehide::kLogTag,
-            "native_init repeated for same v2 host; suppress duplicate callback registration");
-        // Vector pushes any non-null returned callback into a process-lifetime
-        // list. Returning the same address again would add a duplicate entry.
-        return nullptr;
-    }
-    fusehide::gHookInstaller = entries->hookFunc;
-    gNativeOwnerUnhook = entries->unhookFunc;
-    fusehide::gStrictHookInstaller = nullptr;
-    gNativeModuleInitState.store(NativeModuleInitState::kReadyV2, std::memory_order_release);
-    __android_log_print(ANDROID_LOG_INFO, fusehide::kLogTag, "Native API v2 bound");
-    return reinterpret_cast<void*>(+PostNativeInit);
+    return fusehide::BindNativeHost(entries, nullptr);
 }
 
 // Only the owned FuseHide Zygisk loader calls this versioned entry. Vector or
@@ -551,32 +406,5 @@ extern "C" __attribute__((visibility("default"))) void* native_init_v3(
         !api->hookWithPublication) {
         return nullptr;
     }
-    if (!gNativeCallbackGate.TryEnter())
-        return nullptr;
-    struct InitExit {
-        ~InitExit() {
-            gNativeCallbackGate.Exit();
-        }
-    } init_exit;
-    if (!BeginNativeModuleInit(NativeModuleInitState::kInitializingV3,
-                               NativeModuleInitState::kReadyV3)) {
-        const bool sameHost = gNativeModuleInitState.load(std::memory_order_acquire) ==
-                                  NativeModuleInitState::kReadyV3 &&
-                              fusehide::gHookInstaller == api->base.hookFunc &&
-                              gNativeOwnerUnhook == api->base.unhookFunc &&
-                              fusehide::gStrictHookInstaller == api->hookWithPublication;
-        if (!sameHost)
-            return nullptr;
-        __android_log_print(
-            ANDROID_LOG_INFO, fusehide::kLogTag,
-            "native_init repeated for same v3 host; suppress duplicate callback registration");
-        return nullptr;
-    }
-    fusehide::gHookInstaller = api->base.hookFunc;
-    gNativeOwnerUnhook = api->base.unhookFunc;
-    fusehide::gStrictHookInstaller = api->hookWithPublication;
-    gNativeModuleInitState.store(NativeModuleInitState::kReadyV3, std::memory_order_release);
-    __android_log_print(ANDROID_LOG_INFO, fusehide::kLogTag,
-                        "Native API v3 strict publication enabled");
-    return reinterpret_cast<void*>(+PostNativeInit);
+    return fusehide::BindNativeHost(&api->base, api->hookWithPublication);
 }

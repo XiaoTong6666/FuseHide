@@ -106,6 +106,7 @@ constexpr NativeMethodEntry kNativeMethods[] = {
     {"notifyPackageSetChanged", "(Ljava/lang/String;)V", "notifyPackageSetChanged"},
     {"hasCompleteFuseCallbackCoverage", "()Z", "hasCompleteFuseCallbackCoverage"},
     {"waitForHideInvalidations", "(J)Z", "waitForHideInvalidations"},
+    {"getRuntimeCapabilities", "()I", "getRuntimeCapabilities"},
 };
 
 constexpr char kJniSymbolPrefix[] =
@@ -202,15 +203,16 @@ bool PreloadInjectedDex(JNIEnv* env, int dexDirFd) {
     return true;
 }
 
-void RegisterAllNativeMethods(JNIEnv* env) {
-    if (gFuseHideHandle == nullptr || gDexLoader == nullptr) {
-        return;
-    }
+bool RegisterAllNativeMethods(JNIEnv* env) {
+    if (gFuseHideHandle == nullptr || gDexLoader == nullptr)
+        return false;
     jclass bridge = FindInDex(env, "io.github.xiaotong6666.fusehide.config.HideConfigNativeBridge");
-    if (bridge == nullptr) {
+    if (!bridge) {
+        if (env->ExceptionCheck())
+            env->ExceptionClear();
         __android_log_print(ANDROID_LOG_ERROR, kLogTag,
                             "HideConfigNativeBridge not found in injected dex");
-        return;
+        return false;
     }
 
     JNINativeMethod methods[sizeof(kNativeMethods) / sizeof(kNativeMethods[0])];
@@ -219,26 +221,27 @@ void RegisterAllNativeMethods(JNIEnv* env) {
     for (const auto& entry : kNativeMethods) {
         snprintf(symbol, sizeof(symbol), "%s%s", kJniSymbolPrefix, entry.jniSymbolSuffix);
         void* fn = dlsym(gFuseHideHandle, symbol);
-        if (fn == nullptr) {
-            __android_log_print(ANDROID_LOG_WARN, kLogTag, "dlsym %s failed: %s", symbol,
+        if (!fn) {
+            __android_log_print(ANDROID_LOG_ERROR, kLogTag, "dlsym %s failed: %s", symbol,
                                 dlerror());
-            continue;
+            env->DeleteLocalRef(bridge);
+            return false;
         }
         methods[count].name = entry.name;
         methods[count].signature = entry.signature;
-        methods[count].fnPtr = fn;
-        ++count;
+        methods[count++].fnPtr = fn;
     }
-    if (count > 0) {
-        env->RegisterNatives(bridge, methods, count);
-        if (env->ExceptionCheck()) {
-            __android_log_print(ANDROID_LOG_ERROR, kLogTag, "RegisterNatives failed");
-            env->ExceptionClear();
-        } else {
-            __android_log_print(ANDROID_LOG_INFO, kLogTag, "registered %d native methods", count);
-        }
-    }
+    const jint result = env->RegisterNatives(bridge, methods, count);
+    const bool exception = env->ExceptionCheck();
+    if (exception)
+        env->ExceptionClear();
     env->DeleteLocalRef(bridge);
+    if (result != JNI_OK || exception) {
+        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "RegisterNatives failed");
+        return false;
+    }
+    __android_log_print(ANDROID_LOG_INFO, kLogTag, "registered %d native methods", count);
+    return true;
 }
 
 bool StartInjectedJava(JNIEnv* env) {

@@ -38,14 +38,14 @@ flowchart TD
         ScopeGate -->|否| Preload["PreloadModuleRuntime<br/>PreloadInjectedDex + android_dlopen_ext(libfusehide.so)"]
         Preload --> EarlyGot["InstallEarlyDlopenGotMonitor<br/>ARM64/x64 caller-aware libdl GOT"]
         EarlyGot --> ZPost["postAppSpecialize"]
-        ZPost --> DlopenMonitor["InstallDlopenMonitor<br/>dl_iterate_phdr observer"]
+        ZPost --> DlopenMonitor["InstallDlopenMonitor<br/>共享 LibraryMonitor observer"]
         DlopenMonitor --> FuseLoaded["观察 libfuse_jni.so 加载<br/>GOT 不可用时 observer 兜底，Session 覆盖须验证"]
-        FuseLoaded --> ZBootstrap["JNI_OnLoad + native_init(DobbyHookAdapter)<br/>RegisterAllNativeMethods"]
+        FuseLoaded --> ZBootstrap["JNI_OnLoad + native_init_v3(DobbyHookAdapter)<br/>RegisterAllNativeMethods"]
         ZBootstrap --> StartJava["StartInjectedJavaWhenApplicationReady"]
         StartJava --> ZEntry["ZygiskEntry.init(Context)"]
         ZEntry --> ZJava["MediaProviderRuntime.start(context, zygisk)"]
 
-        LSP -->|native_init.list: libfusehide.so| LspNativeApi["libxposed native_init(api)<br/>保存 api.hookFunc"]
+        LSP -->|native_init.list: libfusehide.so| LspNativeApi["libxposed native_init(v2)"]
         LspNativeApi -->|libxposed 通知 loadedLibrary| SharedPostInit["PostNativeInit(loadedLibrary)"]
         ZBootstrap --> SharedPostInit
         SharedPostInit -->|libfuse_jni.so| InstallHooks["InstallFuseHooks"]
@@ -67,7 +67,7 @@ flowchart TD
         Store --> QueryBc["ACTION_GET_APPLIED_HIDE_CONFIG<br/>携带 queryToken"]
 
         JavaRuntime --> ReceiverHub["注册 injected-process Receiver 集合"]
-        ReceiverHub --> StatusRx["StatusBroadcastReceiver"]
+        ReceiverHub --> StatusRx["StatusBroadcastReceiver<br/>后台查询 NativeRuntime capabilities"]
         ReceiverHub --> ReloadRx["配置 reload Receiver"]
         ReceiverHub --> QueryRx["已应用配置 query Receiver"]
         ReceiverHub --> BootRx["LOCKED_BOOT / BOOT / USER_UNLOCKED<br/>触发重试"]
@@ -173,7 +173,7 @@ flowchart TD
         Sources --> AdvancedInstall["InstallAdvancedCoreHooks"]
         AdvancedInstall --> DebugHooks
 
-        LspNativeApi -.-> InstallerApi["gHookInstaller"]
+        LspNativeApi -.-> InstallerApi["NativeRuntime<br/>BindNativeHost / GetNativeHost"]
         ZBootstrap -.-> InstallerApi
         InstallerApi --> HookBackend{"实际 inline hook backend"}
         HookBackend -->|LSPosed| LspHook["libxposed api.hookFunc"]
@@ -280,3 +280,20 @@ flowchart TD
     style Phase6 fill:none,stroke:#1b5e20,stroke-width:2px,stroke-dasharray:5 5
     style Phase7 fill:none,stroke:#ad1457,stroke-width:2px,stroke-dasharray:5 5
 ```
+
+### Native Runtime 与能力验证
+
+`libfusehide.so` 独占 NativeHostBinding、callback admission/drain 与 LibraryMonitor
+的状态；`libzygisk.so` 仅保留自己的 DEX/JNI bootstrap、caller-aware GOT adapter
+及宿主侧初始化状态。v2/v3 ABI 不变，共享一次性宿主绑定，v3 保留严格 backup
+发布协议，不能被后续 v2 绑定降级。LSPosed x64 的无 Native API observer 与独立
+Zygisk 的 phdr observer 共用同一实现；保留各自的轮询期限和事件来源。
+目标库必须精确匹配 basename（含 APK 内嵌库路径）。
+
+状态握手仅证明 Java 控制面响应，不能证明隐藏有效。NativeRuntime 分别报告宿主
+绑定、目标库发现、Hook 安装流程完成、当前 FUSE Session 覆盖、配置发布以及
+缓存失效验证。UI 只有在必要证据均成立时才报告工作中；无 v2/v3 宿主的 observer
+路径也必须满足相同的 Session 和配置覆盖条件。安装完成位不是物理 Hook 成功位，
+未知或部分安装、失败后仍有 backup 发布、缺失卷覆盖均不能据此报告完整能力。
+状态查询不等待失效队列、不触发 root 修复，快照可能随 Session 或配置代际变化，
+也不构成原子的文件系统缓存屏障。

@@ -24,6 +24,8 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.Process;
 import android.util.Log;
+import io.github.xiaotong6666.fusehide.config.HideConfigNativeBridge;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class StatusBroadcastReceiver extends BroadcastReceiver {
     private static final String APP_PACKAGE = "io.github.xiaotong6666.fusehide";
@@ -31,19 +33,21 @@ public final class StatusBroadcastReceiver extends BroadcastReceiver {
     private static final String ACTION_SET_STATUS = APP_PACKAGE + ".SET_STATUS";
     private static final String EXTRA_STATUS_QUERY_TOKEN = APP_PACKAGE + ".extra.STATUS_QUERY_TOKEN";
     private static final String EXTRA_BACKEND = APP_PACKAGE + ".extra.BACKEND";
+    private static final String EXTRA_RUNTIME_CAPABILITIES = APP_PACKAGE + ".extra.RUNTIME_CAPABILITIES";
     private static final String PACKAGE_MEDIA = "com.android.providers.media.module";
     private static final String PACKAGE_MEDIA_GOOGLE = "com.google.android.providers.media.module";
 
     public interface HookStatusCallback {
         String getActiveStatusCheckToken();
 
-        void onHookStatusReceived(String packageName, int pid, String backend);
+        void onHookStatusReceived(String packageName, int pid, String backend, int capabilities);
     }
 
     private final int mode;
     private final ContextWrapper owner;
     private final HookStatusCallback hookStatusCallback;
     private final String backend;
+    private final AtomicBoolean statusProbeInFlight = new AtomicBoolean();
 
     @SuppressWarnings("deprecation")
     private static PendingIntent getPendingIntentExtra(Intent intent) {
@@ -95,21 +99,52 @@ public final class StatusBroadcastReceiver extends BroadcastReceiver {
                 return;
             }
 
+            String token = intent.getStringExtra(EXTRA_STATUS_QUERY_TOKEN);
+            if (token == null || token.isEmpty() || !statusProbeInFlight.compareAndSet(false, true)) return;
+            // Mount/Session inspection may acquire native locks. Keep it off the
+            // MediaProvider main looper, with at most one outstanding status probe.
+            PendingResult result = goAsync();
+            try {
+                new Thread(
+                                () -> {
+                                    try {
+                                        int capabilities = 0;
+                                        try {
+                                            capabilities = HideConfigNativeBridge.getRuntimeCapabilities();
+                                        } catch (Throwable th) {
+                                            Log.e("FuseHide", "query native capabilities", th);
+                                        }
+                                        sendStatus(token, capabilities);
+                                    } finally {
+                                        statusProbeInFlight.set(false);
+                                        result.finish();
+                                    }
+                                },
+                                "FuseHide-status")
+                        .start();
+            } catch (Throwable th) {
+                statusProbeInFlight.set(false);
+                result.finish();
+                throw th;
+            }
+        } catch (Throwable th) {
+            Log.e("FuseHide", "send: ", th);
+        }
+    }
+
+    private void sendStatus(String token, int capabilities) {
+        try {
             Intent statusIntent = new Intent(ACTION_SET_STATUS).setPackage(APP_PACKAGE);
             statusIntent.putExtra(
                     "EXTRA_PENDING_INTENT",
                     PendingIntent.getBroadcast(owner, 1, statusIntent, PendingIntent.FLAG_IMMUTABLE));
             statusIntent.putExtra("EXTRA_PID", Process.myPid());
             statusIntent.putExtra(EXTRA_BACKEND, backend);
-            statusIntent.putExtra(EXTRA_STATUS_QUERY_TOKEN, intent.getStringExtra(EXTRA_STATUS_QUERY_TOKEN));
-            if (statusIntent.getExtras() != null) {
-                statusIntent
-                        .getExtras()
-                        .putBinder("EXTRA_BINDER", statusIntent.getExtras().getBinder("EXTRA_BINDER"));
-            }
+            statusIntent.putExtra(EXTRA_STATUS_QUERY_TOKEN, token);
+            statusIntent.putExtra(EXTRA_RUNTIME_CAPABILITIES, capabilities);
             owner.sendBroadcast(statusIntent);
         } catch (Throwable th) {
-            Log.e("FuseHide", "send: ", th);
+            Log.e("FuseHide", "send status", th);
         }
     }
 
@@ -137,7 +172,10 @@ public final class StatusBroadcastReceiver extends BroadcastReceiver {
                 return;
             }
             hookStatusCallback.onHookStatusReceived(
-                    creatorPackage, intent.getIntExtra("EXTRA_PID", -1), intent.getStringExtra(EXTRA_BACKEND));
+                    creatorPackage,
+                    intent.getIntExtra("EXTRA_PID", -1),
+                    intent.getStringExtra(EXTRA_BACKEND),
+                    intent.getIntExtra(EXTRA_RUNTIME_CAPABILITIES, 0));
         } catch (Throwable th) {
             Log.e("FuseHide", "send: ", th);
         }

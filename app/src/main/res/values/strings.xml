@@ -148,4 +148,12 @@
     <string name="refresh_release">Release to refresh</string>
     <string name="refresh_refreshing">Refreshing...</string>
     <string name="refresh_complete">Refresh complete</string>
+    <string name="home_injected_unverified">Injected; coverage unverified</string>
+    <string name="status_injected_unverified">Module status: injected %1$s pid=%2$d (coverage unverified)</string>
+    <string name="runtime_target_unverified">FUSE library not observed</string>
+    <string name="runtime_install_unverified">Hook installation not confirmed</string>
+    <string name="runtime_sessions_unverified">Session coverage not confirmed</string>
+    <string name="runtime_config_unverified">Configuration not published</string>
+    <string name="runtime_invalidations_unverified">Cache invalidation not verified</string>
+    <string name="runtime_verified">Runtime coverage verified</string>
 </resources>

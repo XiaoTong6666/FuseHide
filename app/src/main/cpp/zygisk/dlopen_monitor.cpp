@@ -30,6 +30,7 @@
 
 #include "dex_loader.hpp"
 #include "native_hook_adapter.hpp"
+#include "fusehide/runtime/library_monitor.hpp"
 #include "zygisk_log.hpp"
 
 // module.cpp provides these process-local values.
@@ -39,7 +40,6 @@ extern void* gFuseHideHandle;
 namespace {
 
 constexpr char kLogTag[] = "FuseHide";
-constexpr char kFuseJniMarker[] = "libfuse_jni.so";
 constexpr char kFuseHideMarker[] = "libfusehide.so";
 
 using LoaderDlopen = void* (*)(const char*, int, const void*);
@@ -51,7 +51,6 @@ using PostNativeInit = void (*)(const char*, void*);
 std::atomic<void*> gOriginalLoaderDlopen{nullptr};
 std::atomic<void*> gOriginalLoaderDlopenExt{nullptr};
 std::atomic_bool gDlopenMonitorActive{false};
-std::atomic_bool gObserverStarted{false};
 enum class FuseHideInitState : uint8_t {
     kNotStarted,
     kInitializing,
@@ -96,36 +95,6 @@ bool HasOtherFuseHideRuntime() {
 bool IsInitializationFinished(FuseHideInitState state) {
     return state == FuseHideInitState::kReady || state == FuseHideInitState::kFailedAfterJni ||
            state == FuseHideInitState::kSkippedForNativeFramework;
-}
-
-bool IsFuseJni(const char* name) {
-    return name != nullptr && std::string_view(name).ends_with(kFuseJniMarker);
-}
-
-bool FindLoadedFuseJni(std::string* path) {
-    if (path == nullptr) {
-        return false;
-    }
-    struct SearchState {
-        std::string* path;
-        bool found;
-    } state{path, false};
-    dl_iterate_phdr(
-        [](dl_phdr_info* info, size_t, void* opaque) -> int {
-            auto* search = static_cast<SearchState*>(opaque);
-            if (info == nullptr || info->dlpi_name == nullptr) {
-                return 0;
-            }
-            const std::string_view name(info->dlpi_name);
-            if (name.find(kFuseJniMarker) == std::string_view::npos) {
-                return 0;
-            }
-            search->path->assign(name.data(), name.size());
-            search->found = true;
-            return 1;
-        },
-        &state);
-    return state.found;
 }
 
 bool GetJniEnv(JNIEnv** env, bool* attached) {
@@ -252,10 +221,15 @@ void InitFuseHideOnFuseLoaded(const char* loadedLibrary, void* loadedHandle) {
         return;
     }
 
-    RegisterAllNativeMethods(env);
+    const bool javaBridgeReady = RegisterAllNativeMethods(env);
     postNativeInit(loadedLibrary, loadedHandle);
     gFuseHideInitState.store(FuseHideInitState::kReady, std::memory_order_release);
-    StartInjectedJavaWhenApplicationReady(env);
+    if (javaBridgeReady) {
+        StartInjectedJavaWhenApplicationReady(env);
+    } else {
+        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
+                            "Java bridge unavailable; status/config not verified");
+    }
     __android_log_print(ANDROID_LOG_INFO, kLogTag, "FuseHide initialized after %s", loadedLibrary);
 
     if (attached) {
@@ -264,7 +238,7 @@ void InitFuseHideOnFuseLoaded(const char* loadedLibrary, void* loadedHandle) {
 }
 
 void MaybeInitAfterLoad(const char* name, void* handle) {
-    if (handle != nullptr && IsFuseJni(name)) {
+    if (handle != nullptr && name != nullptr && fusehide::IsFuseLibrary(name)) {
         InitFuseHideOnFuseLoaded(name, handle);
     }
 }
@@ -299,55 +273,25 @@ void MaybeInitAfterLoad(const char* name, void* handle) {
 }
 
 void StartFuseJniObserver() {
-    bool expected = false;
-    if (!gObserverStarted.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+    using StartObserver = decltype(&fusehide_start_library_observer);
+    const auto start =
+        reinterpret_cast<StartObserver>(dlsym(gFuseHideHandle, "fusehide_start_library_observer"));
+    if (!start) {
+        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "shared library observer unavailable");
         return;
     }
-    gDlopenMonitorActive.store(true, std::memory_order_release);
-
-    std::string loadedPath;
-    if (FindLoadedFuseJni(&loadedPath)) {
-        InitFuseHideOnFuseLoaded(loadedPath.c_str(), nullptr);
-        return;
-    }
-
-    std::thread([]() {
-        constexpr int kFastAttempts = 1000;
-        constexpr int kMediumAttempts = 2200;
-        bool slowObserverLogged = false;
-        for (int attempt = 0;; ++attempt) {
-            const auto state = gFuseHideInitState.load(std::memory_order_acquire);
-            if (IsInitializationFinished(state)) {
-                return;
-            }
-            std::string path;
-            if (FindLoadedFuseJni(&path)) {
-                InitFuseHideOnFuseLoaded(path.c_str(), nullptr);
-                const auto after = gFuseHideInitState.load(std::memory_order_acquire);
-                if (IsInitializationFinished(after)) {
-                    return;
-                }
-            }
-            if (attempt < kFastAttempts) {
-#if defined(__x86_64__)
-                // Narrow the phdr observation race before MediaProvider creates FUSE sessions.
-                std::this_thread::sleep_for(std::chrono::microseconds(200));
-#else
-                std::this_thread::sleep_for(std::chrono::milliseconds(5));
-#endif
-            } else if (attempt < kMediumAttempts) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(50));
-            } else {
-                if (!slowObserverLogged) {
-                    __android_log_print(
-                        ANDROID_LOG_INFO, kLogTag,
-                        "libfuse_jni.so not loaded yet; continuing low-frequency phdr observer");
-                    slowObserverLogged = true;
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(500));
-            }
-        }
-    }).detach();
+    // This DSO stays resident in the target process. The common observer and
+    // its admission state live only in libfusehide.so.
+    const bool started = start(
+        +[](const char* path) {
+            InitFuseHideOnFuseLoaded(path, nullptr);
+            return IsInitializationFinished(gFuseHideInitState.load(std::memory_order_acquire));
+        },
+        +[]() {
+            return IsInitializationFinished(gFuseHideInitState.load(std::memory_order_acquire));
+        },
+        false);
+    gDlopenMonitorActive.store(started, std::memory_order_release);
 }
 
 }  // namespace

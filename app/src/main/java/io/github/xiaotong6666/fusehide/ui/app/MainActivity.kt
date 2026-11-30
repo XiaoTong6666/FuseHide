@@ -61,6 +61,7 @@ import io.github.xiaotong6666.fusehide.config.hasDraftVsAppliedDifferences
 import io.github.xiaotong6666.fusehide.debug.PathDebugActions
 import io.github.xiaotong6666.fusehide.debug.PathDebugText
 import io.github.xiaotong6666.fusehide.status.HookStatusProbe
+import io.github.xiaotong6666.fusehide.status.RuntimeCapabilities
 import io.github.xiaotong6666.fusehide.status.StatusBroadcastReceiver
 import io.github.xiaotong6666.fusehide.ui.core.model.ConfigCallbacks
 import io.github.xiaotong6666.fusehide.ui.core.model.ConfigUiState
@@ -517,7 +518,7 @@ class MainActivity :
         logUiText(mainViewModel.uiState.value.statusText)
     }
 
-    override fun onHookStatusReceived(packageName: String, pid: Int, backend: String?) {
+    override fun onHookStatusReceived(packageName: String, pid: Int, backend: String?, capabilities: Int) {
         statusTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
         statusTimeoutRunnable = null
         activeStatusCheckToken = null
@@ -530,7 +531,13 @@ class MainActivity :
                 "zygisk" -> HookBackend.Zygisk
                 else -> null
             },
-            statusText = getString(R.string.status_hooked, packageName, pid) + "\n",
+            capabilities = capabilities,
+            statusText = if (RuntimeCapabilities.isReady(capabilities)) {
+                getString(R.string.status_hooked, packageName, pid) + "\n"
+            } else {
+                getString(R.string.status_injected_unverified, packageName, pid) + "\n" +
+                    getString(runtimeCapabilityMessage(capabilities)) + "\n"
+            },
         )
         logUiText(mainViewModel.uiState.value.statusText)
     }
@@ -614,10 +621,20 @@ class MainActivity :
         clipboardManager.setPrimaryClip(ClipData.newPlainText("", allText))
     }
 
+    private fun runtimeCapabilityMessage(flags: Int): Int = when {
+        !RuntimeCapabilities.has(flags, RuntimeCapabilities.TARGET_OBSERVED) -> R.string.runtime_target_unverified
+        !RuntimeCapabilities.has(flags, RuntimeCapabilities.INSTALL_COMPLETED) -> R.string.runtime_install_unverified
+        !RuntimeCapabilities.has(flags, RuntimeCapabilities.SESSIONS_COVERED) -> R.string.runtime_sessions_unverified
+        !RuntimeCapabilities.has(flags, RuntimeCapabilities.CONFIG_PUBLISHED) -> R.string.runtime_config_unverified
+        !RuntimeCapabilities.has(flags, RuntimeCapabilities.INVALIDATIONS_VERIFIED) -> R.string.runtime_invalidations_unverified
+        else -> R.string.runtime_verified
+    }
+
     private fun hookStatusUiState(state: MainActivityUiState): HookStatusUiState = HookStatusUiState(
         infoText = state.infoText,
         statusText = state.statusText,
-        isHooked = state.hookedPackage != null,
+        isHooked = state.hookedPackage != null && RuntimeCapabilities.isReady(state.runtimeCapabilities),
+        runtimeCapabilityMessage = if (state.hookedPackage != null) runtimeCapabilityMessage(state.runtimeCapabilities) else null,
         backend = state.hookBackend,
         hookedPackage = state.hookedPackage,
         hookedPid = state.hookedPid,

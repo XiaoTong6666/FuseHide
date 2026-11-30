@@ -293,6 +293,7 @@ struct InvalidationQueue {
     bool workerStarted = false;
     uint64_t notifyFailures = 0;
     uint64_t currentConfigEpoch = 0;
+    bool configPublicationComplete = false;
     InvalidationBatchCounters batch;
 };
 
@@ -1318,10 +1319,61 @@ void BeginHideInvalidationBatch() {
     // failure in a newly published configuration generation.
     queue.batch = {};
     queue.batch.epoch = ++queue.currentConfigEpoch;
+    queue.configPublicationComplete = false;
     __android_log_print(ANDROID_LOG_INFO, kLogTag,
                         "invalidation batch begin epoch=%llu historical_failures=%llu",
                         static_cast<unsigned long long>(queue.batch.epoch),
                         static_cast<unsigned long long>(queue.notifyFailures));
+}
+
+void FinishHideConfigPublication() {
+    auto& queue = Invalidations();
+    std::lock_guard lock(queue.mutex);
+    queue.configPublicationComplete = true;
+}
+
+namespace {
+bool InvalidationQueueIdle(const InvalidationQueue& queue) {
+    if (!queue.pending.empty() || !queue.overflowParents.empty() || !queue.overflowInodes.empty() ||
+        queue.runningSession != nullptr)
+        return false;
+    for (const auto& [se, session] : queue.sessions) {
+        if (!session.retiring && (session.rootPending || session.rootNeedsReplay))
+            return false;
+    }
+    return true;
+}
+
+bool TrackingInvalidationComplete(const SessionTracking& tracking) {
+    return !tracking.rootRefreshNeeded && tracking.deferredEntryCount == 0 &&
+           tracking.deferredInodes.empty();
+}
+}  // namespace
+
+// Status probe only: do not resolve root nodes, replay requests, wait for the
+// worker or acquire a Session tracking mutex while blocking on another thread.
+bool HasVerifiedHideInvalidations() {
+    if (!gOriginalFuseSessionDestroy.get() || !gOriginalNotifyInvalEntry.get() ||
+        !gOriginalNotifyInvalInode.get())
+        return false;
+    auto& queue = Invalidations();
+    std::unique_lock lock(queue.mutex, std::try_to_lock);
+    if (!lock.owns_lock() || !queue.configPublicationComplete || !queue.currentConfigEpoch ||
+        queue.batch.epoch != queue.currentConfigEpoch || !queue.batch.complete() ||
+        !InvalidationQueueIdle(queue) || queue.sessions.empty())
+        return false;
+    bool active = false;
+    for (const auto& [se, session] : queue.sessions) {
+        if (session.retiring)
+            continue;
+        active = true;
+        if (!session.callbackCoverageComplete)
+            return false;
+        std::unique_lock trackingLock(session.tracking->mutex, std::try_to_lock);
+        if (!trackingLock.owns_lock() || !TrackingInvalidationComplete(*session.tracking))
+            return false;
+    }
+    return active;
 }
 
 bool WaitForHideInvalidation(std::chrono::milliseconds timeout) {
@@ -1343,16 +1395,8 @@ bool WaitForHideInvalidation(std::chrono::milliseconds timeout) {
     std::vector<std::shared_ptr<SessionTracking>> trackers;
     {
         std::unique_lock<std::mutex> lock(queue.mutex);
-        const bool idle = queue.cv.wait_until(lock, deadline, [&] {
-            if (!queue.pending.empty() || !queue.overflowParents.empty() ||
-                !queue.overflowInodes.empty() || queue.runningSession != nullptr)
-                return false;
-            for (const auto& [se, session] : queue.sessions) {
-                if (!session.retiring && (session.rootPending || session.rootNeedsReplay))
-                    return false;
-            }
-            return true;
-        });
+        const bool idle =
+            queue.cv.wait_until(lock, deadline, [&] { return InvalidationQueueIdle(queue); });
         const bool batchOk = queue.batch.epoch == awaitedEpoch && queue.batch.complete();
         if (!idle || !batchOk || queue.sessions.empty()) {
             __android_log_print(
@@ -1383,8 +1427,7 @@ bool WaitForHideInvalidation(std::chrono::milliseconds timeout) {
     }
     for (const auto& tracking : trackers) {
         std::lock_guard<std::mutex> lock(tracking->mutex);
-        if (tracking->rootRefreshNeeded || tracking->deferredEntryCount != 0 ||
-            !tracking->deferredInodes.empty()) {
+        if (!TrackingInvalidationComplete(*tracking)) {
             __android_log_print(ANDROID_LOG_WARN, kLogTag,
                                 "invalidation tracking incomplete root_refresh=%d "
                                 "deferred_entries=%zu deferred_inodes=%zu root_ino=%llu path=%s",

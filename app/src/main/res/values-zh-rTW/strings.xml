@@ -129,4 +129,12 @@
     <string name="refresh_release">鬆開重新整理</string>
     <string name="refresh_refreshing">重新整理中...</string>
     <string name="refresh_complete">重新整理完成</string>
+    <string name="home_injected_unverified">已注入，覆蓋未驗證</string>
+    <string name="status_injected_unverified">模組狀態：已注入 %1$s pid=%2$d（覆蓋未驗證）</string>
+    <string name="runtime_target_unverified">未觀察到 FUSE 函式庫</string>
+    <string name="runtime_install_unverified">Hook 安裝未確認</string>
+    <string name="runtime_sessions_unverified">Session 覆蓋未確認</string>
+    <string name="runtime_config_unverified">設定尚未發布</string>
+    <string name="runtime_invalidations_unverified">快取失效未驗證</string>
+    <string name="runtime_verified">執行階段覆蓋已驗證</string>
 </resources>

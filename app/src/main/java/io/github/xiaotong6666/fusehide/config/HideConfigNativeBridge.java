@@ -76,6 +76,9 @@ public final class HideConfigNativeBridge {
     // serialized config is unchanged.
     public static native void notifyPackageSetChanged(String reason);
 
+    // Evidence snapshot; see RuntimeCapabilities for the wire bit definitions.
+    public static native int getRuntimeCapabilities();
+
     // True only when every active FUSE Session has verified callback coverage.
     public static native boolean hasCompleteFuseCallbackCoverage();
 

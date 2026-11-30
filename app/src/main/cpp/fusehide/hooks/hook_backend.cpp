@@ -1,6 +1,7 @@
 // Copyright (C) 2026 XiaoTong6666
 // SPDX-License-Identifier: Apache-2.0
 #include "fusehide/hooks/hook_install_internal.hpp"
+#include "fusehide/runtime/native_runtime.hpp"
 
 namespace fusehide {
 
@@ -238,6 +239,7 @@ bool TryInstallInlineHookAt(void* target, void* replacement, void** backup,
                failedPublicationSlots.end();
     };
     auto retainFailedPublication = [&]() {
+        RecordUncertainHookPublication();
         std::lock_guard lock(failedPublicationMutex);
         for (auto& slot : failedPublicationSlots) {
             if (slot == backup)
@@ -272,12 +274,13 @@ bool TryInstallInlineHookAt(void* target, void* replacement, void** backup,
             static_cast<int>(hookName.size()), hookName.data(), target, replacement, loadBackup());
         return true;
     }
-    if (gHookInstaller == nullptr) {
+    const auto host = GetNativeHost();
+    if (host.hook == nullptr) {
         __android_log_print(6, kLogTag, "hook installer is null for %s", failureMessage);
         return false;
     }
-    const int status = gStrictHookInstaller && backup
-                           ? gStrictHookInstaller(
+    const int status = host.strict && backup
+                           ? host.strict(
                                  target, replacement, backup,
                                  +[](void* user_data, void* original) {
                                      auto* location = static_cast<void**>(user_data);
@@ -287,8 +290,8 @@ bool TryInstallInlineHookAt(void* target, void* replacement, void** backup,
                                  // Legacy v2 has no publication callback. Never let it write to
                                  // storage read by atomic HookOriginal::get() with a plain store.
                                  void* candidate = nullptr;
-                                 const int legacy_status = gHookInstaller(
-                                     target, replacement, backup ? &candidate : nullptr);
+                                 const int legacy_status =
+                                     host.hook(target, replacement, backup ? &candidate : nullptr);
                                  if (backup && candidate)
                                      __atomic_store_n(backup, candidate, __ATOMIC_RELEASE);
                                  return legacy_status;

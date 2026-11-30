@@ -43,6 +43,7 @@ data class MainActivityUiState(
     val hookedPackage: String? = null,
     val hookedPid: Int = -1,
     val hookCheckCompleted: Boolean = false,
+    val runtimeCapabilities: Int = 0,
     val configStatusText: String = "",
     val lastAckTokenText: String = "-",
     val lastAckResultText: String = "-",
@@ -124,16 +125,18 @@ class MainActivityViewModel : ViewModel() {
             hookBackend = null,
             hookedPackage = null,
             hookedPid = -1,
+            runtimeCapabilities = 0,
             hookCheckCompleted = true,
         )
     }
 
-    fun setHookedStatus(packageName: String, pid: Int, backend: HookBackend?, statusText: String) = update {
+    fun setHookedStatus(packageName: String, pid: Int, backend: HookBackend?, capabilities: Int, statusText: String) = update {
         copy(
             statusText = statusText,
             hookBackend = backend,
             hookedPackage = packageName,
             hookedPid = pid,
+            runtimeCapabilities = capabilities,
             hookCheckCompleted = true,
         )
     }

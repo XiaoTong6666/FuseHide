@@ -556,8 +556,6 @@ inline constexpr DeviceHookProfile kKnownDeviceHookProfiles[] = {
 };
 inline constexpr size_t kFuseEntryOutWireSize = 128;
 
-extern HookInstaller gHookInstaller;
-extern StrictHookInstaller gStrictHookInstaller;
 extern JavaVM* gJavaVm;
 extern HookOriginal<IsAppAccessiblePathFn> gOriginalIsAppAccessiblePath;
 extern HookOriginal<IsPackageOwnedPathFn> gOriginalIsPackageOwnedPath;
@@ -736,7 +734,9 @@ bool BackfillSessionLowlevelCallbacks(void* session);
 void RequireSessionRootRefresh(SessionToken token);
 bool AllActiveSessionsHaveLowlevelCallbacks();
 bool WaitForHideInvalidation(std::chrono::milliseconds timeout);
+bool HasVerifiedHideInvalidations();
 void BeginHideInvalidationBatch();
+void FinishHideConfigPublication();
 SessionToken PushFuseRequestSession(fuse_req_t req);
 void RestoreFuseRequestSession(SessionToken previous);
 uint64_t CurrentRootParentInode();

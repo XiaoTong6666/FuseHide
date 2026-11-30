@@ -122,9 +122,12 @@ private fun HomePageContentMiuix(
     val hookTitle = when {
         checking -> stringResource(R.string.state_checking_short)
         hookStatus.isHooked -> stringResource(R.string.home_working)
+        hookStatus.hookedPackage != null -> stringResource(R.string.home_injected_unverified)
         else -> stringResource(R.string.home_not_working)
     }
-    val hookSummary = if (version.isNotBlank()) {
+    val hookSummary = if (!hookStatus.isHooked && hookStatus.runtimeCapabilityMessage != null) {
+        stringResource(hookStatus.runtimeCapabilityMessage)
+    } else if (version.isNotBlank()) {
         stringResource(R.string.home_working_version, version)
     } else {
         hookSummarySupportingText(
@@ -370,9 +373,12 @@ private fun HomeStatusCardMaterialKsu(
     val title = when {
         checking -> stringResource(R.string.state_checking_short)
         hookStatus.isHooked -> stringResource(R.string.home_working)
+        hookStatus.hookedPackage != null -> stringResource(R.string.home_injected_unverified)
         else -> stringResource(R.string.home_not_working)
     }
-    val summary = if (version.isNotBlank()) {
+    val summary = if (!hookStatus.isHooked && hookStatus.runtimeCapabilityMessage != null) {
+        stringResource(hookStatus.runtimeCapabilityMessage)
+    } else if (version.isNotBlank()) {
         stringResource(R.string.home_working_version, version)
     } else {
         hookSummarySupportingText(

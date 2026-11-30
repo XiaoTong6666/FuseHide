@@ -18,8 +18,6 @@
 
 namespace fusehide {
 
-HookInstaller gHookInstaller = nullptr;
-StrictHookInstaller gStrictHookInstaller = nullptr;
 JavaVM* gJavaVm = nullptr;
 HookOriginal<IsAppAccessiblePathFn> gOriginalIsAppAccessiblePath;
 HookOriginal<IsPackageOwnedPathFn> gOriginalIsPackageOwnedPath;
@@ -360,6 +358,7 @@ void ApplyHideConfig(HideConfig config) {
     ClearHiddenPathClassificationCache();
     ResolveUnknownPrimaryRootNodes();
     InvalidateTrackedHideTargetsForCurrentConfig(previousRule);
+    FinishHideConfigPublication();
     if (!AllActiveSessionsHaveLowlevelCallbacks()) {
         __android_log_print(ANDROID_LOG_WARN, kLogTag,
                             "FUSE capability degraded: at least one active session has no "

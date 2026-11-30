@@ -24,6 +24,8 @@ add_library(
     fusehide/hooks/hook_install_paths.cpp
     fusehide/hooks/hook_session.cpp
     fusehide/hooks/hook_install.cpp
+    fusehide/runtime/native_runtime.cpp
+    fusehide/runtime/library_monitor.cpp
     fusehide/jni/jni_entry.cpp
     fusehide/policy/path_policy.cpp
     fusehide/policy/unicode_policy.cpp

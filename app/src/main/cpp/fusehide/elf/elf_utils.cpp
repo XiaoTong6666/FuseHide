@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "fusehide/runtime/library_monitor.hpp"
 #include "fusehide/elf/elf_utils.hpp"
 
 namespace fusehide {
@@ -116,7 +117,7 @@ int DlIterateCallback(dl_phdr_info* info, size_t, void* data) {
         return 0;
     }
     const std::string_view name(info->dlpi_name);
-    if (name.find(kTargetLibrary) == std::string_view::npos) {
+    if (!IsFuseLibrary(name)) {
         return 0;
     }
     module->base = static_cast<uintptr_t>(info->dlpi_addr);

@@ -76,6 +76,6 @@ extern "C" int WrappedStrcasecmp(const char* lhs, const char* rhs);
 extern "C" bool WrappedEqualsIgnoreCaseAbi(const char* lhsData, size_t lhsSize, const char* rhsData,
                                            size_t rhsSize);
 
-void InstallFuseHooks();
+bool InstallFuseHooks();
 
 }  // namespace fusehide

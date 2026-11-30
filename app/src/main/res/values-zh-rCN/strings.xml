@@ -148,4 +148,12 @@
     <string name="refresh_release">松开刷新</string>
     <string name="refresh_refreshing">正在刷新...</string>
     <string name="refresh_complete">刷新完成</string>
+    <string name="home_injected_unverified">已注入，覆盖未验证</string>
+    <string name="status_injected_unverified">模块状态：已注入 %1$s pid=%2$d（覆盖未验证）</string>
+    <string name="runtime_target_unverified">未观察到 FUSE 库</string>
+    <string name="runtime_install_unverified">Hook 安装未确认</string>
+    <string name="runtime_sessions_unverified">Session 覆盖未确认</string>
+    <string name="runtime_config_unverified">配置尚未发布</string>
+    <string name="runtime_invalidations_unverified">缓存失效未验证</string>
+    <string name="runtime_verified">运行时覆盖已验证</string>
 </resources>

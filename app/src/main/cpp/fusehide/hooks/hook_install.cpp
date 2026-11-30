@@ -68,7 +68,7 @@ static_assert(std::is_same_v<decltype(&WrappedEqualsIgnoreCaseAbi), EqualsIgnore
 
 // Install all hooks after LSPosed reports that libfuse_jni.so has been loaded into MediaProvider.
 
-void InstallFuseHooks() {
+bool InstallFuseHooks() {
     // Multiple native hosts can report the same loaded image concurrently.
     // Dobby serializes its own registry, but Process() contains caller-owned
     // backup pointers and ABI metadata that must not be written concurrently.
@@ -80,7 +80,7 @@ void InstallFuseHooks() {
         __android_log_print(
             ANDROID_LOG_INFO, kLogTag,
             "FUSE hook installation already in progress; skipping overlapping callback");
-        return;
+        return false;
     }
     struct InstallAttemptExit {
         std::atomic_flag& flag;
@@ -92,7 +92,7 @@ void InstallFuseHooks() {
     auto module = FindTargetModule();
     if (!module.has_value()) {
         __android_log_print(6, kLogTag, "no %s found", kTargetLibrary);
-        return;
+        return false;
     }
 
     __android_log_print(4, kLogTag, "hooking libfuse_jni");
@@ -264,6 +264,7 @@ void InstallFuseHooks() {
         coreStatus.packageCoveredByComparePath,
         reinterpret_cast<void*>(Process().originalIsBpfBackingPath), Process().originalStrcasecmp,
         Process().originalEqualsIgnoreCase);
+    return true;
 }
 
 }  // namespace fusehide

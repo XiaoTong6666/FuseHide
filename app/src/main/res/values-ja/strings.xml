@@ -143,4 +143,12 @@
     <string name="refresh_release">離して更新</string>
     <string name="refresh_refreshing">更新中...</string>
     <string name="refresh_complete">更新完了</string>
+    <string name="home_injected_unverified">注入済み・カバレッジ未確認</string>
+    <string name="status_injected_unverified">モジュール状態：注入済み %1$s pid=%2$d（カバレッジ未確認）</string>
+    <string name="runtime_target_unverified">FUSE ライブラリ未検出</string>
+    <string name="runtime_install_unverified">Hook の設置未確認</string>
+    <string name="runtime_sessions_unverified">Session カバレッジ未確認</string>
+    <string name="runtime_config_unverified">設定未反映</string>
+    <string name="runtime_invalidations_unverified">キャッシュ無効化未確認</string>
+    <string name="runtime_verified">実行時カバレッジ確認済み</string>
 </resources>
