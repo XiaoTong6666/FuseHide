@@ -1,20 +1,20 @@
-# FuseHide 1.225
+# FuseHide 1.226
 
-- **Version:** `1.225`
-- **VersionCode:** `225`
-- **Commit:** [`d458642`](https://github.com/XiaoTong6666/FuseHide/commit/d458642ea7c7ca7088e14397dc086856471e109b)
-- **Build time:** `5m 12s`
-- **SHA256:** `6a63e7c0a4d8f48285d3f60e73efe8e66e97af3a50bdee35083ea63fcb42f71f`
+- **Version:** `1.226`
+- **VersionCode:** `226`
+- **Commit:** [`751bdeb`](https://github.com/XiaoTong6666/FuseHide/commit/751bdeb042dff45f71029c6e6a6a27b8d88020be)
+- **Build time:** `4m 44s`
+- **SHA256:** `49e6ae735f0b18c07e101aead9a580bc655dbf8bd0bd62433d7ba102ee758971`
 
 ## Message
 
 ```text
-refactor(runtime): serialize config reloads and guard initialization, Meow
+refactor(runtime): unify native lifecycle and capability verification, Meow
 
-统一 Java Runtime 的启动与广播注册生命周期，限制重复初始化，跟踪注册所有权并在失败时回滚。
+提取 NativeRuntime，统一 v2/v3 宿主绑定、回调 admission/drain 和能力状态，保留 Native API ABI 及严格 backup 发布协议。
 
-通过单工作线程和请求代际串行处理配置更新，合并等待中的请求，拒绝过期回调，保留配置快照、解锁重试及实际生效确认语义。
+抽取共享 LibraryMonitor，统一目标库识别与 phdr observer 所有权，保留 LSPosed 与 Zygisk 各自的事件来源及 bootstrap。
 
-补充 Application 获取兜底与广播请求清理，保持 JNI ABI 和 Native FUSE 策略不变。
+将注入响应、Hook 安装流程、Session 覆盖、配置发布与缓存失效验证分别报告，避免仅凭初始化或广播成功宣称隐藏已生效。
 
 ```
