@@ -1,18 +1,14 @@
-# FuseHide 1.227
+# FuseHide 1.229
 
-- **Version:** `1.227`
-- **VersionCode:** `227`
-- **Commit:** [`c2067e2`](https://github.com/XiaoTong6666/FuseHide/commit/c2067e21256c0e8290f988c5b3b3c17abf1ff9fe)
-- **Build time:** `6m 23s`
-- **SHA256:** `a8fa760302cf2af4ef01328d303cacdf20db35e65f9e7c844c2385e6d7f54f4f`
+- **Version:** `1.229`
+- **VersionCode:** `229`
+- **Commit:** [`4a30f13`](https://github.com/XiaoTong6666/FuseHide/commit/4a30f13238e1fc7bc08502992af58c3c73bbcef5)
+- **Build time:** `3m 55s`
+- **SHA256:** `0cc0330cc486040f2c755c9ee883a831d22d8b3530ba4bbfa0a9a526db181556`
 
 ## Message
 
 ```text
-feat(zygisk): validate x64 backups and prioritize loader callbacks, Meow
-
-更新 Dobby 子模块，启用 x64 严格 Backup 验证及独立的指令同步能力。区分同步加载和 observer 来源，在已拦截的目标库加载期间推迟轮询初始化。
-
-加载事件不作为独占执行凭证，保留 x64 REQUIRE_CONCURRENT_SAFE 检查。
+fix(i18n): complete diagnostics and runtime status translations, Meow
 
 ```
