@@ -247,7 +247,10 @@ void InitFuseHideOnFuseLoaded(const char* loadedLibrary, void* loadedHandle, Loa
         return;
     }
 
-    postNativeInit(loadedLibrary, loadedHandle);
+    {
+        const fusehide::zygisk::ScopedLoaderHookPolicy policy(source == LoadSource::kLoaderReturn);
+        postNativeInit(loadedLibrary, loadedHandle);
+    }
     gFuseHideInitState.store(FuseHideInitState::kNativeCallbackCompleted,
                              std::memory_order_release);
     __android_log_print(ANDROID_LOG_INFO, kLogTag,

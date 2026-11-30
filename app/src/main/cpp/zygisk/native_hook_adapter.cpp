@@ -36,6 +36,7 @@ struct HookSlot {
 // arbitrary libc functions. The capacity is explicit and fails closed.
 constexpr size_t kNativeHookCapacity = 256;
 std::mutex gSlotsMutex;
+thread_local bool gLoaderReturnHookPolicy = false;
 std::array<HookSlot, kNativeHookCapacity> gSlots{};
 
 void LogFailure(const char* phase, void* target, const DobbyHookResult& result) {
@@ -61,6 +62,15 @@ DobbyHookResult EmptyResult() {
 }
 
 }  // namespace
+
+ScopedLoaderHookPolicy::ScopedLoaderHookPolicy(bool loaderReturn)
+    : previous_(gLoaderReturnHookPolicy) {
+    gLoaderReturnHookPolicy = loaderReturn;
+}
+
+ScopedLoaderHookPolicy::~ScopedLoaderHookPolicy() {
+    gLoaderReturnHookPolicy = previous_;
+}
 
 int InstallNativeHookInternal(void* target, void* replacement, void** backup, void* user_data,
                               HookBackupPublisher publish) {
@@ -105,14 +115,13 @@ int InstallNativeHookInternal(void* target, void* replacement, void** backup, vo
         DOBBY_HOOK_VALIDATE_BACKUP | DOBBY_HOOK_PRESERVE_LANDING_PAD |
             DOBBY_HOOK_EXPERIMENTAL_PAC_SP,
 #elif defined(__x86_64__)
-        // Validate the original trampoline even for an early loader event.
-        // A successful dlopen is not a lease: constructors have run and the
-        // linker lock is released before our callback. ART also allows races
-        // between OpenNativeLibrary and JNI library registration. Without a
-        // trusted exclusive execution protocol the multi-byte patch must fail
-        // closed, regardless of which discovery path reached this adapter.
+        // The synchronous loader path uses validated ordinary hooks, like
+        // other native hosts. SYNC_CORE is preferred but neither it nor
+        // dlopen proves exclusive execution of the overwritten instructions.
+        // Keep late observer / unrelated adapter calls fail-closed.
         DOBBY_BRANCH_FORCE_LONG,
-        DOBBY_HOOK_REQUIRE_CONCURRENT_SAFE | DOBBY_HOOK_VALIDATE_BACKUP,
+        DOBBY_HOOK_VALIDATE_BACKUP |
+            (gLoaderReturnHookPolicy ? 0u : DOBBY_HOOK_REQUIRE_CONCURRENT_SAFE),
 #else
         DOBBY_BRANCH_LEGACY,
         0,
@@ -138,7 +147,7 @@ int InstallNativeHookInternal(void* target, void* replacement, void** backup, vo
         return result.handle ? kNativeHookRecoveryRequired : kNativeHookFailedNeverPublished;
     }
 
-#if defined(__aarch64__) && defined(__ANDROID__)
+#if (defined(__aarch64__) || defined(__x86_64__)) && defined(__ANDROID__)
     if (result.sync_mode == DOBBY_SYNC_CACHE_ONLY)
         __android_log_print(ANDROID_LOG_WARN, "FuseHide",
                             "native hook target=%p uses cache-only synchronization", target);

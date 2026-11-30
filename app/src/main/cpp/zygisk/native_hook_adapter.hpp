@@ -7,6 +7,19 @@
 
 namespace fusehide::zygisk {
 
+// Scope the ordinary x64 policy to synchronous target initialization.
+// This is a scheduling choice, not a quiescence lease.
+class ScopedLoaderHookPolicy {
+   public:
+    explicit ScopedLoaderHookPolicy(bool loaderReturn);
+    ~ScopedLoaderHookPolicy();
+    ScopedLoaderHookPolicy(const ScopedLoaderHookPolicy&) = delete;
+    ScopedLoaderHookPolicy& operator=(const ScopedLoaderHookPolicy&) = delete;
+
+   private:
+    bool previous_;
+};
+
 int InstallNativeHook(void* target, void* replacement, void** backup);
 int InstallNativeHookWithPublication(void* target, void* replacement, void* user_data,
                                      HookBackupPublisher publish);
