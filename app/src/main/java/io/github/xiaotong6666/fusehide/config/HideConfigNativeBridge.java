@@ -79,6 +79,9 @@ public final class HideConfigNativeBridge {
     // Evidence snapshot; see RuntimeCapabilities for the wire bit definitions.
     public static native int getRuntimeCapabilities();
 
+    /** One immutable native configuration generation (flags, then eight string arrays). */
+    public static native String[][] getCurrentConfigSnapshot();
+
     // True only when every active FUSE Session has verified callback coverage.
     public static native boolean hasCompleteFuseCallbackCoverage();
 

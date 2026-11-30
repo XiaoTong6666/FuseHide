@@ -107,6 +107,7 @@ constexpr NativeMethodEntry kNativeMethods[] = {
     {"hasCompleteFuseCallbackCoverage", "()Z", "hasCompleteFuseCallbackCoverage"},
     {"waitForHideInvalidations", "(J)Z", "waitForHideInvalidations"},
     {"getRuntimeCapabilities", "()I", "getRuntimeCapabilities"},
+    {"getCurrentConfigSnapshot", "()[[Ljava/lang/String;", "getCurrentConfigSnapshot"},
 };
 
 constexpr char kJniSymbolPrefix[] =

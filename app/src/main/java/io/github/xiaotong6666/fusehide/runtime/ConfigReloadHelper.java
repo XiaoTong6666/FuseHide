@@ -83,9 +83,10 @@ final class ConfigReloadHelper {
     }
 
     static HideConfig currentNativeHideConfig() {
-        final String[] rulePackages = HideConfigNativeBridge.getCurrentPackageRulePackages();
-        final String[] ruleRoots = HideConfigNativeBridge.getCurrentPackageRuleHiddenRootEntryNames();
-        final String[] ruleRelatives = HideConfigNativeBridge.getCurrentPackageRuleHiddenRelativePaths();
+        final String[][] snapshot = HideConfigNativeBridge.getCurrentConfigSnapshot();
+        final String[] rulePackages = snapshot[5];
+        final String[] ruleRoots = snapshot[6];
+        final String[] ruleRelatives = snapshot[7];
         final java.util.ArrayList<PackageHideRule> packageRules = new java.util.ArrayList<>();
         for (int i = 0; i < rulePackages.length; i++) {
             final java.util.List<String> roots =
@@ -95,14 +96,14 @@ final class ConfigReloadHelper {
             packageRules.add(new PackageHideRule(rulePackages[i], roots, relatives));
         }
         return new HideConfig(
-                HideConfigNativeBridge.getCurrentEnableHideAllRootEntries(),
-                java.util.Arrays.asList(HideConfigNativeBridge.getCurrentHideAllRootEntriesExemptions()),
-                java.util.Arrays.asList(HideConfigNativeBridge.getCurrentHiddenRootEntryNames()),
-                java.util.Arrays.asList(HideConfigNativeBridge.getCurrentHiddenRelativePaths()),
-                java.util.Arrays.asList(HideConfigNativeBridge.getCurrentHiddenPackages()),
+                "1".equals(snapshot[0][0]),
+                java.util.Arrays.asList(snapshot[1]),
+                java.util.Arrays.asList(snapshot[2]),
+                java.util.Arrays.asList(snapshot[3]),
+                java.util.Arrays.asList(snapshot[4]),
                 packageRules,
-                HideConfigNativeBridge.getCurrentEnableHideAllPublicRootEntries(),
-                java.util.Arrays.asList(HideConfigNativeBridge.getCurrentHideAllPublicRootEntriesExemptions()));
+                "1".equals(snapshot[0][1]),
+                java.util.Arrays.asList(snapshot[8]));
     }
 
     private static void sendConfigStatus(Context context, String requestedToken, boolean applied, String message) {
@@ -170,6 +171,28 @@ final class ConfigReloadHelper {
         }
     }
 
+    private boolean persistSnapshot(Request request, HideConfig config, String token) {
+        // The single config worker serializes persistence with publication.
+        // Stop retrying immediately when a newer request supersedes this one.
+        for (int attempt = 0; attempt < 3 && isCurrent(request); attempt++) {
+            if (attempt != 0) {
+                try {
+                    Thread.sleep(attempt * 250L);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+                if (!isCurrent(request)) return false;
+            }
+            try {
+                if (HideConfigStore.saveInjectedProcessSnapshot(appContext, config, token)) return true;
+            } catch (Exception error) {
+                Log.w("FuseHide", "save injected snapshot attempt=" + (attempt + 1), error);
+            }
+        }
+        return false;
+    }
+
     private boolean applyInitial(Request request, Bundle bundle, String source) {
         if (!isCurrent(request)) {
             finish(request, false, false, "superseded", source, false);
@@ -180,13 +203,11 @@ final class ConfigReloadHelper {
         String token = HideConfigStore.reloadTokenFromBundle(bundle);
         boolean same = token != null && !token.isEmpty() && configApplied && token.equals(appliedToken);
         if (!same && !applyConfig(request, bundle)) return false;
-        if (isCurrent(request)) {
-            HideConfigStore.saveInjectedProcessSnapshot(appContext, config, token);
-        }
+        boolean persisted = persistSnapshot(request, config, token);
         if (source.equals("broadcast_fallback")) {
             Log.d("FuseHide", "initial config fallback applied=true");
         }
-        finish(request, true, true, "initial config applied", source, false);
+        finish(request, true, persisted, persisted ? "initial config applied" : "snapshot save failed", source, false);
         return true;
     }
 
@@ -209,7 +230,7 @@ final class ConfigReloadHelper {
             message = "apply failed";
         } else if (!isCurrent(request)) {
             message = "superseded";
-        } else if (!HideConfigStore.saveInjectedProcessSnapshot(appContext, config, bundleToken)) {
+        } else if (!persistSnapshot(request, config, bundleToken)) {
             message = "snapshot save failed";
         } else {
             boolean notificationsFinished = HideConfigNativeBridge.waitForHideInvalidations(12000);
@@ -265,7 +286,10 @@ final class ConfigReloadHelper {
                 scheduleConfigRetry(request.source);
             }
             if (request.token == null) {
-                Log.d("FuseHide", "config reload source=" + request.source + " applied=" + (current && applied));
+                Log.d(
+                        "FuseHide",
+                        "config reload source=" + request.source + " applied=" + (current && applied) + " persisted="
+                                + (current && ready));
             }
         });
     }
@@ -305,6 +329,13 @@ final class ConfigReloadHelper {
         } else {
             // At most one waiting reload. The current worker may finish an in-flight
             // native call, but it cannot apply anything after the newer request runs.
+            if (pending != null && pending.finished.compareAndSet(false, true)) {
+                try {
+                    sendConfigStatus(appContext, pending.token, false, "superseded");
+                } catch (Exception error) {
+                    Log.w("FuseHide", "send superseded config status", error);
+                }
+            }
             pending = next;
         }
     }

@@ -159,6 +159,41 @@ Java_io_github_xiaotong6666_fusehide_config_HideConfigNativeBridge_getDefaultHid
     return VectorToJavaStringArray(env, fusehide::DefaultHideConfig().hiddenPackages);
 }
 
+// Capture one immutable generation; separate JNI getters can otherwise
+// pair a package name from one publication with paths from another.
+JNIEXPORT jobjectArray JNICALL
+Java_io_github_xiaotong6666_fusehide_config_HideConfigNativeBridge_getCurrentConfigSnapshot(
+    JNIEnv* env, jclass) {
+    const auto config = fusehide::CurrentHideConfig();
+    jclass arrayClass = env->FindClass("[Ljava/lang/String;");
+    if (!arrayClass)
+        return nullptr;
+    jobjectArray result = env->NewObjectArray(9, arrayClass, nullptr);
+    env->DeleteLocalRef(arrayClass);
+    if (!result)
+        return nullptr;
+    const auto put = [&](jsize index, const std::vector<std::string>& values) {
+        if (env->ExceptionCheck())
+            return;
+        auto array = VectorToJavaStringArray(env, values);
+        if (array) {
+            env->SetObjectArrayElement(result, index, array);
+            env->DeleteLocalRef(array);
+        }
+    };
+    put(0, {config->enableHideAllRootEntries ? "1" : "0",
+            config->enableHideAllPublicRootEntries ? "1" : "0"});
+    put(1, config->hideAllRootEntriesExemptions);
+    put(2, config->hiddenRootEntryNames);
+    put(3, config->hiddenRelativePaths);
+    put(4, config->hiddenPackages);
+    put(5, PackageRulePackages(*config));
+    put(6, PackageRuleRootEntries(*config));
+    put(7, PackageRuleRelativePaths(*config));
+    put(8, config->hideAllPublicRootEntriesExemptions);
+    return result;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_io_github_xiaotong6666_fusehide_config_HideConfigNativeBridge_getCurrentEnableHideAllRootEntries(
     JNIEnv*, jclass) {
