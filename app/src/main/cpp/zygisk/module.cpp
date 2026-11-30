@@ -180,6 +180,15 @@ void HandleScopeRequest(int client) {
         request.userId >= 0 && (request.target == 0 || request.target == 1)) {
         scope = fusehide::zygisk::QueryLsposedScope("libsqlite.so", kLsposedDatabase,
                                                     request.userId, request.target == 1);
+        if (request.userId == 0 && scope == fusehide::zygisk::LsposedScope::kEnabled) {
+            const int fd = open("/data/adb/modules/zygisk_fusehide/disable",
+                                O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+            if (fd >= 0)
+                close(fd);
+            else
+                __android_log_print(ANDROID_LOG_WARN, kLogTag,
+                                    "failed to disable Zygisk module: %s", strerror(errno));
+        }
     }
     send(client, &scope, sizeof(scope), MSG_NOSIGNAL);
 }

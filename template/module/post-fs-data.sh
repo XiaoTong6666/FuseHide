@@ -28,6 +28,7 @@ if [ "$result" != "1" ]; then
 fi
 
 if [ "$result" = "1" ]; then
+  : > "$MODDIR/disable"
   : > "$FLAG"
   chmod 0600 "$FLAG"
 else
