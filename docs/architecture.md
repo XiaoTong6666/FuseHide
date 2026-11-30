@@ -36,9 +36,10 @@ flowchart TD
         ZygiskAvailable -.-> ScopeGate
         ScopeGate -->|是| ZSkip["跳过 Zygisk backend"]
         ScopeGate -->|否| Preload["PreloadModuleRuntime<br/>PreloadInjectedDex + android_dlopen_ext(libfusehide.so)"]
-        Preload --> ZPost["postAppSpecialize"]
-        ZPost --> DlopenMonitor["InstallDlopenMonitor<br/>dl_iterate_phdr observer + ARM64 strict public dlopen hooks<br/>x64/未知 ABI observer-only"]
-        DlopenMonitor --> FuseLoaded["观察 libfuse_jni.so 加载<br/>inline hook 不安全时 observer fail-closed 兜底"]
+        Preload --> EarlyGot["InstallEarlyDlopenGotMonitor<br/>ARM64/x64 caller-aware libdl GOT"]
+        EarlyGot --> ZPost["postAppSpecialize"]
+        ZPost --> DlopenMonitor["InstallDlopenMonitor<br/>dl_iterate_phdr observer"]
+        DlopenMonitor --> FuseLoaded["观察 libfuse_jni.so 加载<br/>GOT 不可用时 observer 兜底，Session 覆盖须验证"]
         FuseLoaded --> ZBootstrap["JNI_OnLoad + native_init(DobbyHookAdapter)<br/>RegisterAllNativeMethods"]
         ZBootstrap --> StartJava["StartInjectedJavaWhenApplicationReady"]
         StartJava --> ZEntry["ZygiskEntry.init(Context)"]

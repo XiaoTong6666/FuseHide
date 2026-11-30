@@ -393,19 +393,23 @@ void PatchRuntimeRelocationSlots(const RuntimeDynamicInfo& runtimeDyn, uintptr_t
 }
 
 // Called by the Zygisk module in preAppSpecialize, before app threads load
-// libfuse_jni.so. Patches the importer's single GOT slot, never a live code
+// libfuse_jni.so. The libdl import carries the original caller_addr.
+// Patches the single GOT slot, never a live code
 // instruction and never a private fuse_session callback table.
-extern "C" __attribute__((visibility("default"))) bool FuseHideInstallEarlyLoaderGotHook(
-    void* replacement, void** originalOut) {
-#if defined(__x86_64__)
-    if (!replacement || !originalOut || *originalOut != nullptr)
+extern "C" __attribute__((visibility("default"))) bool FuseHideInstallEarlyCallerAwareLoaderGotHook(
+    const char* symbolName, void* replacement, std::atomic<void*>* originalOut) {
+#if defined(__aarch64__) || defined(__x86_64__)
+    if (!symbolName || !replacement || !originalOut ||
+        originalOut->load(std::memory_order_acquire) != nullptr)
+        return false;
+    const std::string_view symbol(symbolName);
+    if (symbol != "__loader_dlopen" && symbol != "__loader_android_dlopen_ext")
         return false;
     ModuleInfo importer;
     dl_iterate_phdr(
         [](dl_phdr_info* info, size_t, void* opaque) -> int {
             if (!info || !info->dlpi_name ||
-                std::string_view(info->dlpi_name).find("/libnativeloader.so") ==
-                    std::string_view::npos)
+                !std::string_view(info->dlpi_name).ends_with("/libdl.so"))
                 return 0;
             auto& result = *static_cast<ModuleInfo*>(opaque);
             result.base = static_cast<uintptr_t>(info->dlpi_addr);
@@ -417,21 +421,20 @@ extern "C" __attribute__((visibility("default"))) bool FuseHideInstallEarlyLoade
         &importer);
     if (!importer.base || !importer.phdrs || !importer.phnum) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "early loader hook unavailable: libnativeloader ELF not loaded");
+                            "early loader hook unavailable: libdl ELF not loaded");
         return false;
     }
     const auto dynamic = ParseRuntimeDynamicInfo(importer);
     if (!dynamic) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "early loader hook unavailable: libnativeloader dynamic data absent");
+                            "early loader hook unavailable: libdl dynamic data absent");
         return false;
     }
-    constexpr std::string_view symbol = "android_dlopen_ext";
     const auto index = FindRuntimeSymbolIndex(
         *dynamic, reinterpret_cast<const uint8_t*>(symbol.data()), symbol.size());
     if (!index) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag,
-                            "early loader hook unavailable: android_dlopen_ext import absent");
+                            "early loader hook unavailable: %s import absent", symbolName);
         return false;
     }
     const auto slots = FindRuntimeRelocationSlotsForSymbol(*dynamic, *index, importer.base);
@@ -440,33 +443,82 @@ extern "C" __attribute__((visibility("default"))) bool FuseHideInstallEarlyLoade
                             "early loader hook refused: relocation count=%zu", slots.size());
         return false;
     }
-    auto* slot = reinterpret_cast<void**>(slots.front());
-    const void* expectedOriginal = dlsym(RTLD_DEFAULT, "android_dlopen_ext");
-    if (expectedOriginal == nullptr || *slot != expectedOriginal) {
+    // Restore exactly the original read-only protection. Reject unexpected
+    // relocations outside the importer's RELRO or non-private/writable maps.
+    const uintptr_t addr = slots.front();
+    const uintptr_t pageSize = static_cast<uintptr_t>(getpagesize());
+    if (addr % alignof(void*) != 0 || addr < importer.base || pageSize == 0)
+        return false;
+    const uintptr_t offset = addr - importer.base;
+    bool inRelro = false;
+    for (size_t i = 0; i < importer.phnum; ++i) {
+        const auto& ph = importer.phdrs[i];
+        if (ph.p_type == PT_GNU_RELRO && offset >= ph.p_vaddr && ph.p_memsz >= sizeof(void*) &&
+            offset - ph.p_vaddr <= ph.p_memsz - sizeof(void*)) {
+            inRelro = true;
+            break;
+        }
+    }
+    const uintptr_t page = addr & ~(pageSize - 1);
+    bool readOnly = false;
+    if (inRelro) {
+        if (FILE* maps = std::fopen("/proc/self/maps", "re")) {
+            char line[512];
+            while (std::fgets(line, sizeof(line), maps)) {
+                unsigned long long start = 0, end = 0;
+                char perms[5]{};
+                if (std::sscanf(line, "%llx-%llx %4s", &start, &end, perms) == 3 && page >= start &&
+                    page < end && pageSize <= end - page) {
+                    readOnly = std::string_view(perms) == "r--p";
+                    break;
+                }
+            }
+            std::fclose(maps);
+        }
+    }
+    if (!readOnly) {
+        __android_log_print(ANDROID_LOG_WARN, kLogTag,
+                            "early loader GOT refused: %s not read-only RELRO", symbolName);
+        return false;
+    }
+    auto* slot = reinterpret_cast<void**>(addr);
+    void* expectedOriginal = dlsym(RTLD_DEFAULT, symbolName);
+    if (expectedOriginal == nullptr ||
+        __atomic_load_n(slot, __ATOMIC_ACQUIRE) != expectedOriginal) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag,
                             "early loader hook refused: unexpected relocation target");
         return false;
     }
-    const uintptr_t pageSize = static_cast<uintptr_t>(getpagesize());
-    const uintptr_t page = slots.front() & ~(pageSize - 1);
     if (mprotect(reinterpret_cast<void*>(page), pageSize, PROT_READ | PROT_WRITE) != 0) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag,
                             "early loader hook mprotect failed errno=%d", errno);
         return false;
     }
-    *originalOut = const_cast<void*>(expectedOriginal);
-    __atomic_store_n(slot, replacement, __ATOMIC_RELEASE);
+    // Publish the real caller-aware linker entry before any caller can enter
+    // the replacement. Do not overwrite another module's concurrently patched GOT.
+    originalOut->store(expectedOriginal, std::memory_order_release);
+    void* expected = expectedOriginal;
+    const bool installed = __atomic_compare_exchange_n(slot, &expected, replacement, false,
+                                                       __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
     const int restore = mprotect(reinterpret_cast<void*>(page), pageSize, PROT_READ);
     if (restore != 0) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag,
                             "early loader hook page protection restore failed errno=%d", errno);
-        // Leave the hook active so its original pointer remains valid.
+        // Keep any published replacement and its original callable.
     }
+    if (!installed) {
+        // Do not clear a published backup: a concurrent caller may retain the replacement.
+        __android_log_print(ANDROID_LOG_WARN, kLogTag, "early loader GOT changed during install");
+        return false;
+    }
+    if (restore != 0)
+        return false;
     __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                        "early loader GOT hook installed module=%s slot=%p", importer.path.c_str(),
-                        slot);
+                        "early loader GOT hook installed symbol=%s module=%s slot=%p", symbolName,
+                        importer.path.c_str(), slot);
     return true;
 #else
+    (void)symbolName;
     (void)replacement;
     (void)originalOut;
     return false;

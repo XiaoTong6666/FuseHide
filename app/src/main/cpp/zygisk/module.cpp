@@ -227,7 +227,7 @@ class FuseHideZygiskModule : public zygisk::ModuleBase {
                                 "failed to preload module runtime for target process");
             shouldInject_ = false;
         } else {
-            // Patch libnativeloader's import before it can load libfuse_jni.so.
+            // Patch libdl's caller-aware import before it can load libfuse_jni.so.
             // Failure is reported as missing coverage, never silently accepted.
             InstallEarlyDlopenGotMonitor();
         }
