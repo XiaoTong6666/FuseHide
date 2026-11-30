@@ -33,7 +33,6 @@
 
 # These are reached from the module entry and receiver registration path.
 -keep class io.github.xiaotong6666.fusehide.status.StatusBroadcastReceiver { *; }
--keep class io.github.xiaotong6666.fusehide.xposed.MainThreadTask { *; }
 
 # Zygisk entry called via reflection; class and method names must be preserved.
 -keep class io.github.xiaotong6666.fusehide.xposed.ZygiskEntry { *; }

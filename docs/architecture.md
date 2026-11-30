@@ -25,7 +25,7 @@ flowchart TD
         LoadSo --> LspJniOnLoad["JNI_OnLoad<br/>保存 MediaProvider JavaVM"]
         Entry --> AttachHook["Hook Application.attach"]
         AttachHook --> MediaApp["捕获 MediaProvider Application"]
-        MediaApp --> LspJava["MainThreadTask<br/>Entry.registerStatusReceiver"]
+        MediaApp --> LspJava["MediaProviderRuntime.start(app, xposed)"]
 
         Zygisk["Zygisk ModuleBase"] --> ZOnLoad["onLoad<br/>保存 Api + JavaVM"]
         ZOnLoad --> ZPre["preAppSpecialize"]
@@ -43,7 +43,7 @@ flowchart TD
         FuseLoaded --> ZBootstrap["JNI_OnLoad + native_init(DobbyHookAdapter)<br/>RegisterAllNativeMethods"]
         ZBootstrap --> StartJava["StartInjectedJavaWhenApplicationReady"]
         StartJava --> ZEntry["ZygiskEntry.init(Context)"]
-        ZEntry --> ZJava["ZygiskEntry.registerStatusReceiver"]
+        ZEntry --> ZJava["MediaProviderRuntime.start(context, zygisk)"]
 
         LSP -->|native_init.list: libfusehide.so| LspNativeApi["libxposed native_init(api)<br/>保存 api.hookFunc"]
         LspNativeApi -->|libxposed 通知 loadedLibrary| SharedPostInit["PostNativeInit(loadedLibrary)"]
