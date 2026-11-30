@@ -14,6 +14,11 @@
     <string name="settings_miuix_blur_desc">Unschärfeeffekt für die obere und untere Leiste aktivieren.</string>
     <string name="settings_miuix_floating_bottom_bar">Schwebende untere Leiste</string>
     <string name="settings_miuix_floating_bottom_bar_desc">Schwebende untere Leiste im Apple-Stil verwenden.</string>
+    <string name="section_debugging">Diagnose</string>
+    <string name="settings_debug_logging">Detaillierte Debug-Protokolle</string>
+    <string name="settings_debug_logging_desc">Detaillierte FUSE-Hook-Diagnosedaten einschließlich Dateipfaden in logcat schreiben. Auch im Release-Build verfügbar; nach der Fehlersuche deaktivieren.</string>
+    <string name="settings_hide_launcher_icon">Launcher-Symbol ausblenden</string>
+    <string name="settings_hide_launcher_icon_desc">Über den Xposed-Manager öffnen. Einige Launcher ab Android 10 zeigen möglicherweise weiterhin ein App-Info-Symbol an.</string>
     <string name="section_about">Über</string>
     <string name="section_editable_draft">Konfiguration bearbeiten</string>
     <string name="section_editable_draft_desc">Diese Felder enthalten deine bearbeitbare Konfiguration. „Anwenden“ speichert sie lokal und synchronisiert sie mit MediaProvider.</string>
@@ -143,4 +148,12 @@
     <string name="refresh_release">Zum Aktualisieren loslassen</string>
     <string name="refresh_refreshing">Aktualisiere...</string>
     <string name="refresh_complete">Aktualisierung abgeschlossen</string>
+    <string name="home_injected_unverified">Injiziert; Abdeckung nicht verifiziert</string>
+    <string name="status_injected_unverified">Modulstatus: %1$s injiziert, pid=%2$d (Abdeckung nicht verifiziert)</string>
+    <string name="runtime_target_unverified">FUSE-Bibliothek nicht erkannt</string>
+    <string name="runtime_install_unverified">Hook-Installation nicht bestätigt</string>
+    <string name="runtime_sessions_unverified">Sitzungsabdeckung nicht bestätigt</string>
+    <string name="runtime_config_unverified">Konfiguration noch nicht veröffentlicht</string>
+    <string name="runtime_invalidations_unverified">Cache-Invalidierung nicht verifiziert</string>
+    <string name="runtime_verified">Laufzeitabdeckung verifiziert</string>
 </resources>

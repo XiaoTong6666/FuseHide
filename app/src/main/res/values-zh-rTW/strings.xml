@@ -5,6 +5,11 @@
     <string name="settings_miuix_blur_desc">啟用頂部與底部欄位的模糊效果。</string>
     <string name="settings_miuix_floating_bottom_bar">懸浮底部欄</string>
     <string name="settings_miuix_floating_bottom_bar_desc">使用 Apple 風格的懸浮底部欄。</string>
+    <string name="section_debugging">診斷</string>
+    <string name="settings_debug_logging">詳細除錯日誌</string>
+    <string name="settings_debug_logging_desc">將 FUSE Hook 的詳細診斷資訊（包含檔案路徑）輸出至 logcat。Release 版也可使用，排查後建議關閉。</string>
+    <string name="settings_hide_launcher_icon">隱藏桌面圖示</string>
+    <string name="settings_hide_launcher_icon_desc">可從 Xposed 管理器開啟；部分 Android 10 以上的啟動器仍可能顯示應用程式資訊圖示。</string>
     <string name="section_editable_draft">編輯設定</string>
     <string name="section_editable_draft_desc">這些欄位是可編輯設定。點擊「套用」會儲存到本機並同步到 MediaProvider。</string>
     <string name="section_apply_feedback">套用結果</string>

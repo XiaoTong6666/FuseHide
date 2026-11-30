@@ -14,6 +14,11 @@
     <string name="settings_miuix_blur_desc">Activer le flou des barres supérieure et inférieure.</string>
     <string name="settings_miuix_floating_bottom_bar">Barre inférieure flottante</string>
     <string name="settings_miuix_floating_bottom_bar_desc">Utiliser une barre inférieure flottante de style Apple.</string>
+    <string name="section_debugging">Diagnostic</string>
+    <string name="settings_debug_logging">Journaux de débogage détaillés</string>
+    <string name="settings_debug_logging_desc">Écrire dans logcat les diagnostics détaillés des hooks FUSE, y compris les chemins de fichiers. Également disponible dans la version de production ; désactiver après le dépannage.</string>
+    <string name="settings_hide_launcher_icon">Masquer l\'icône du lanceur</string>
+    <string name="settings_hide_launcher_icon_desc">Ouvrir via le gestionnaire Xposed. Certains lanceurs sous Android 10 ou version ultérieure peuvent encore afficher une icône d\'informations sur l\'application.</string>
     <string name="section_about">À propos</string>
     <string name="section_editable_draft">Modifier la configuration</string>
     <string name="section_editable_draft_desc">Ces champs correspondent à votre configuration modifiable. « Appliquer » l’enregistre localement et la synchronise avec MediaProvider.</string>
@@ -143,4 +148,12 @@
     <string name="refresh_release">Relachez pour actualiser</string>
     <string name="refresh_refreshing">Actualisation...</string>
     <string name="refresh_complete">Actualisation terminee</string>
+    <string name="home_injected_unverified">Injecté ; couverture non vérifiée</string>
+    <string name="status_injected_unverified">Statut du module : injecté dans %1$s, pid=%2$d (couverture non vérifiée)</string>
+    <string name="runtime_target_unverified">Bibliothèque FUSE non détectée</string>
+    <string name="runtime_install_unverified">Installation des hooks non confirmée</string>
+    <string name="runtime_sessions_unverified">Couverture des sessions non confirmée</string>
+    <string name="runtime_config_unverified">Configuration non publiée</string>
+    <string name="runtime_invalidations_unverified">Invalidation du cache non vérifiée</string>
+    <string name="runtime_verified">Couverture à l’exécution vérifiée</string>
 </resources>

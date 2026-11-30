@@ -14,6 +14,11 @@
     <string name="settings_miuix_blur_desc">상단 및 하단 바에 블러 효과를 적용합니다.</string>
     <string name="settings_miuix_floating_bottom_bar">플로팅 하단 바</string>
     <string name="settings_miuix_floating_bottom_bar_desc">Apple 스타일의 플로팅 하단 바를 사용합니다.</string>
+    <string name="section_debugging">진단</string>
+    <string name="settings_debug_logging">상세 디버그 로그</string>
+    <string name="settings_debug_logging_desc">파일 경로를 포함한 FUSE 후킹 진단 정보를 logcat에 상세히 기록합니다. 릴리스 빌드에서도 사용할 수 있으며, 문제 해결 후에는 비활성화하세요.</string>
+    <string name="settings_hide_launcher_icon">런처 아이콘 숨기기</string>
+    <string name="settings_hide_launcher_icon_desc">Xposed 관리자에서 앱을 열 수 있습니다. Android 10 이상의 일부 런처에서는 앱 정보 아이콘이 계속 표시될 수 있습니다.</string>
     <string name="section_about">정보</string>
     <string name="section_editable_draft">설정 편집</string>
     <string name="section_editable_draft_desc">여기에 표시되는 항목은 편집 가능한 설정입니다. ‘적용’을 누르면 로컬에 저장하고 MediaProvider와 동기화합니다.</string>
@@ -143,4 +148,12 @@
     <string name="refresh_release">놓아서 새로고침</string>
     <string name="refresh_refreshing">새로고침 중...</string>
     <string name="refresh_complete">새로고침 완료</string>
+    <string name="home_injected_unverified">주입됨; 적용 범위 미확인</string>
+    <string name="status_injected_unverified">모듈 상태: %1$s에 주입됨, pid=%2$d (적용 범위 미확인)</string>
+    <string name="runtime_target_unverified">FUSE 라이브러리가 감지되지 않음</string>
+    <string name="runtime_install_unverified">후킹 설치 미확인</string>
+    <string name="runtime_sessions_unverified">세션 적용 범위 미확인</string>
+    <string name="runtime_config_unverified">설정이 아직 게시되지 않음</string>
+    <string name="runtime_invalidations_unverified">캐시 무효화 미확인</string>
+    <string name="runtime_verified">런타임 적용 범위 확인됨</string>
 </resources>

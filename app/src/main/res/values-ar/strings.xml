@@ -14,6 +14,11 @@
     <string name="settings_miuix_blur_desc">تفعيل تأثير التمويه للشريطين العلوي والسفلي.</string>
     <string name="settings_miuix_floating_bottom_bar">شريط سفلي عائم</string>
     <string name="settings_miuix_floating_bottom_bar_desc">استخدام شريط سفلي عائم بتصميم \u2066Apple\u2069.</string>
+    <string name="section_debugging">التشخيص</string>
+    <string name="settings_debug_logging">سجلات تصحيح مفصّلة</string>
+    <string name="settings_debug_logging_desc">كتابة معلومات تشخيص مفصّلة عن هوك \u2066FUSE\u2069 إلى \u2066logcat\u2069، بما فيها مسارات الملفات. تتوفّر أيضًا في إصدار الإنتاج؛ عطّلها بعد استكشاف المشكلة.</string>
+    <string name="settings_hide_launcher_icon">إخفاء أيقونة التطبيق</string>
+    <string name="settings_hide_launcher_icon_desc">افتح التطبيق عبر مدير \u2066Xposed\u2069. قد تظل بعض واجهات التشغيل في \u2066Android 10+\u2069 تعرض أيقونة معلومات التطبيق.</string>
     <string name="section_about">حول التطبيق</string>
     <string name="section_editable_draft">الإعدادات القابلة للتعديل</string>
     <string name="section_editable_draft_desc">هذه الحقول هي إعداداتك القابلة للتعديل. يحفظ زر «تطبيق» التغييرات محليًا ويزامنها مع \u2066MediaProvider\u2069.</string>
@@ -143,4 +148,12 @@
     <string name="refresh_release">أفلِت للتحديث</string>
     <string name="refresh_refreshing">جارٍ التحديث…</string>
     <string name="refresh_complete">اكتمل التحديث</string>
+    <string name="home_injected_unverified">تم الحقن؛ لم يُتحقّق من التغطية</string>
+    <string name="status_injected_unverified">حالة الوحدة: تم حقن \u2066%1$s\u2069، \u2066pid=%2$d\u2069 (لم يُتحقّق من التغطية)</string>
+    <string name="runtime_target_unverified">لم تُرصد مكتبة \u2066FUSE\u2069</string>
+    <string name="runtime_install_unverified">لم يُؤكّد تثبيت الهوك</string>
+    <string name="runtime_sessions_unverified">لم تُؤكّد تغطية الجلسات</string>
+    <string name="runtime_config_unverified">لم تُنشر الإعدادات بعد</string>
+    <string name="runtime_invalidations_unverified">لم يُتحقّق من إبطال ذاكرة التخزين المؤقت</string>
+    <string name="runtime_verified">تم التحقّق من تغطية وقت التشغيل</string>
 </resources>

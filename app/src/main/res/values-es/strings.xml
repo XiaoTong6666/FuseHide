@@ -14,6 +14,11 @@
     <string name="settings_miuix_blur_desc">Activar el efecto de desenfoque en las barras superior e inferior.</string>
     <string name="settings_miuix_floating_bottom_bar">Barra inferior flotante</string>
     <string name="settings_miuix_floating_bottom_bar_desc">Usar una barra inferior flotante al estilo de Apple.</string>
+    <string name="section_debugging">Diagnóstico</string>
+    <string name="settings_debug_logging">Registros de depuración detallados</string>
+    <string name="settings_debug_logging_desc">Escribir en logcat información de diagnóstico detallada de los hooks de FUSE, incluidas las rutas de archivos. También disponible en la versión de producción; desactívalo después de solucionar el problema.</string>
+    <string name="settings_hide_launcher_icon">Ocultar icono del lanzador</string>
+    <string name="settings_hide_launcher_icon_desc">Abre la aplicación desde el gestor de Xposed. Algunos lanzadores de Android 10 o posterior pueden seguir mostrando un icono de información de la aplicación.</string>
     <string name="section_about">Acerca de</string>
     <string name="section_editable_draft">Editar configuración</string>
     <string name="section_editable_draft_desc">Estos campos contienen tu configuración editable. «Aplicar» la guarda localmente y la sincroniza con MediaProvider.</string>
@@ -143,4 +148,12 @@
     <string name="refresh_release">Suelta para actualizar</string>
     <string name="refresh_refreshing">Actualizando...</string>
     <string name="refresh_complete">Actualizacion completada</string>
+    <string name="home_injected_unverified">Inyectado; cobertura sin verificar</string>
+    <string name="status_injected_unverified">Estado del módulo: inyectado en %1$s, pid=%2$d (cobertura sin verificar)</string>
+    <string name="runtime_target_unverified">Biblioteca FUSE no detectada</string>
+    <string name="runtime_install_unverified">Instalación de hooks sin confirmar</string>
+    <string name="runtime_sessions_unverified">Cobertura de sesiones sin confirmar</string>
+    <string name="runtime_config_unverified">Configuración aún no publicada</string>
+    <string name="runtime_invalidations_unverified">Invalidación de caché sin verificar</string>
+    <string name="runtime_verified">Cobertura en tiempo de ejecución verificada</string>
 </resources>

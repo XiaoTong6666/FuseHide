@@ -14,6 +14,11 @@
     <string name="settings_miuix_blur_desc">上部と下部のバーにぼかし効果を適用します。</string>
     <string name="settings_miuix_floating_bottom_bar">フローティングボトムバー</string>
     <string name="settings_miuix_floating_bottom_bar_desc">Apple 風のフローティングボトムバーを使用します。</string>
+    <string name="section_debugging">診断</string>
+    <string name="settings_debug_logging">詳細なデバッグログ</string>
+    <string name="settings_debug_logging_desc">ファイルパスを含む FUSE Hook の詳細な診断情報を logcat に出力します。リリース版でも利用できます。問題の調査後は無効にしてください。</string>
+    <string name="settings_hide_launcher_icon">ランチャーアイコンを非表示</string>
+    <string name="settings_hide_launcher_icon_desc">Xposed マネージャーから開けます。Android 10 以降の一部のランチャーでは、アプリ情報のアイコンが引き続き表示される場合があります。</string>
     <string name="section_about">このアプリについて</string>
     <string name="section_editable_draft">編集設定</string>
     <string name="section_editable_draft_desc">ここに表示される項目は編集可能な設定です。「適用」を押すとローカルに保存し、MediaProvider に同期します。</string>
