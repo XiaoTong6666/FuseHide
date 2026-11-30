@@ -103,10 +103,14 @@ int InstallNativeHookInternal(void* target, void* replacement, void** backup, vo
         DOBBY_HOOK_REQUIRE_CONCURRENT_SAFE | DOBBY_HOOK_VALIDATE_BACKUP |
             DOBBY_HOOK_PRESERVE_LANDING_PAD | DOBBY_HOOK_EXPERIMENTAL_PAC_SP,
 #elif defined(__x86_64__)
-        // A live MediaProvider is not a cooperative quiescent host. Its x64
-        // long entry patch must fail closed until all execution can be parked.
+        // Validate the original trampoline even for an early loader event.
+        // A successful dlopen is not a lease: constructors have run and the
+        // linker lock is released before our callback. ART also allows races
+        // between OpenNativeLibrary and JNI library registration. Without a
+        // trusted exclusive execution protocol the multi-byte patch must fail
+        // closed, regardless of which discovery path reached this adapter.
         DOBBY_BRANCH_FORCE_LONG,
-        DOBBY_HOOK_REQUIRE_CONCURRENT_SAFE,
+        DOBBY_HOOK_REQUIRE_CONCURRENT_SAFE | DOBBY_HOOK_VALIDATE_BACKUP,
 #else
         DOBBY_BRANCH_LEGACY,
         0,

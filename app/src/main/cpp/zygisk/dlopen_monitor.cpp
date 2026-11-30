@@ -51,6 +51,25 @@ using PostNativeInit = void (*)(const char*, void*);
 std::atomic<void*> gOriginalLoaderDlopen{nullptr};
 std::atomic<void*> gOriginalLoaderDlopenExt{nullptr};
 std::atomic_bool gDlopenMonitorActive{false};
+// A synchronous target load takes precedence over polling: the observer can
+// see a mapped image before the loading thread returns from its constructors.
+// This is scheduling evidence only, NOT a process-wide execution lease.
+std::atomic_uint gTargetLoadsInFlight{0};
+enum class LoadSource : uint8_t { kLoaderReturn, kObserver };
+
+struct TargetLoadScope {
+    explicit TargetLoadScope(const char* name) : target(name && fusehide::IsFuseLibrary(name)) {
+        if (target)
+            gTargetLoadsInFlight.fetch_add(1, std::memory_order_acq_rel);
+    }
+    ~TargetLoadScope() {
+        if (target)
+            gTargetLoadsInFlight.fetch_sub(1, std::memory_order_acq_rel);
+    }
+    TargetLoadScope(const TargetLoadScope&) = delete;
+    TargetLoadScope& operator=(const TargetLoadScope&) = delete;
+    const bool target;
+};
 enum class FuseHideInitState : uint8_t {
     kNotStarted,
     kInitializing,
@@ -142,7 +161,7 @@ void StartInjectedJavaWhenApplicationReady(JNIEnv* env) {
     }).detach();
 }
 
-void InitFuseHideOnFuseLoaded(const char* loadedLibrary, void* loadedHandle) {
+void InitFuseHideOnFuseLoaded(const char* loadedLibrary, void* loadedHandle, LoadSource source) {
     if (gFuseHideHandle == nullptr) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "preloaded libfusehide.so is unavailable");
         return;
@@ -153,6 +172,10 @@ void InitFuseHideOnFuseLoaded(const char* loadedLibrary, void* loadedHandle) {
                                                     std::memory_order_acq_rel)) {
         return;
     }
+
+    __android_log_print(ANDROID_LOG_INFO, kLogTag, "target observed source=%s intercepted_loads=%u",
+                        source == LoadSource::kLoaderReturn ? "loader-return" : "observer",
+                        gTargetLoadsInFlight.load(std::memory_order_acquire));
 
     if (HasOtherFuseHideRuntime()) {
         gFuseHideInitState.store(FuseHideInitState::kSkippedForNativeFramework,
@@ -239,7 +262,7 @@ void InitFuseHideOnFuseLoaded(const char* loadedLibrary, void* loadedHandle) {
 
 void MaybeInitAfterLoad(const char* name, void* handle) {
     if (handle != nullptr && name != nullptr && fusehide::IsFuseLibrary(name)) {
-        InitFuseHideOnFuseLoaded(name, handle);
+        InitFuseHideOnFuseLoaded(name, handle, LoadSource::kLoaderReturn);
     }
 }
 
@@ -253,6 +276,7 @@ void MaybeInitAfterLoad(const char* name, void* handle) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "loader dlopen callback without backup");
         return nullptr;
     }
+    const TargetLoadScope load(name);
     void* handle = original(name, flags, callerAddress);
     MaybeInitAfterLoad(name, handle);
     return handle;
@@ -267,6 +291,7 @@ void MaybeInitAfterLoad(const char* name, void* handle) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "loader ext callback without backup");
         return nullptr;
     }
+    const TargetLoadScope load(name);
     void* handle = original(name, flags, extinfo, callerAddress);
     MaybeInitAfterLoad(name, handle);
     return handle;
@@ -284,7 +309,9 @@ void StartFuseJniObserver() {
     // its admission state live only in libfusehide.so.
     const bool started = start(
         +[](const char* path) {
-            InitFuseHideOnFuseLoaded(path, nullptr);
+            if (gTargetLoadsInFlight.load(std::memory_order_acquire) != 0)
+                return false;
+            InitFuseHideOnFuseLoaded(path, nullptr, LoadSource::kObserver);
             return IsInitializationFinished(gFuseHideInitState.load(std::memory_order_acquire));
         },
         +[]() {
