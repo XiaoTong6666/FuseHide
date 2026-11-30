@@ -144,6 +144,22 @@ target_include_directories(
 target_link_libraries(zygisk dobby ${log-lib} ${dl-lib})
 target_link_options(zygisk PRIVATE -Wl,-z,max-page-size=16384)
 
+# Some Zygisk loaders map modules themselves rather than using Bionic's
+# dlopen. They may not register PT_TLS or resolve TLSDESC/DTPMOD relocations.
+# Use compiler-rt's pthread-backed TLS for our module AND its static Dobby
+# objects. libfusehide.so is loaded through Bionic and does not need this.
+if(ANDROID)
+    target_compile_options(zygisk PRIVATE -femulated-tls)
+    target_compile_options(dobby PRIVATE -femulated-tls)
+    add_custom_command(TARGET zygisk POST_BUILD
+        COMMAND "${CMAKE_COMMAND}"
+            "-DREADELF=${CMAKE_READELF}"
+            "-DMODULE=$<TARGET_FILE:zygisk>"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/verify_zygisk_tls.cmake"
+        VERBATIM)
+endif()
+
+
 option(FUSEHIDE_NATIVE_HOOK_REVIEW_TEST "Build standalone native v2 ownership regression" OFF)
 option(FUSEHIDE_LINKER_REVIEW_TEST "Build isolated Android do_dlopen smoke test" OFF)
 option(FUSEHIDE_CALLBACK_LIFETIME_TEST "Build native module callback lifetime review" OFF)
