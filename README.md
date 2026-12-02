@@ -1,14 +1,14 @@
-# FuseHide 1.236
+# FuseHide 1.237
 
-- **Version:** `1.236`
-- **VersionCode:** `236`
-- **Commit:** [`cfdb52a`](https://github.com/XiaoTong6666/FuseHide/commit/cfdb52a9ddffc4b5120aa364ede3fba793f2a001)
-- **Build time:** `4m 22s`
-- **SHA256:** `7b4c59c0982d9fdcd99b1027b4be10b63a0dac16540fdb665f1397cfec128e58`
+- **Version:** `1.237`
+- **VersionCode:** `237`
+- **Commit:** [`98610d4`](https://github.com/XiaoTong6666/FuseHide/commit/98610d4e0ec6737693ee8eb4051e07ecd48dffa6)
+- **Build time:** `6m 47s`
+- **SHA256:** `6c9f8098177f828e6dd177d8724a7e870a032d98f9b92a20acacd9e9057321fd`
 
 ## Message
 
 ```text
-fix(zygisk): disable C++ exceptions in Dobby, Meow
+fix(zygisk): restrict static archive symbol exports, Meow
 
 ```
