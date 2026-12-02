@@ -142,7 +142,10 @@ target_include_directories(
 )
 
 target_link_libraries(zygisk dobby ${log-lib} ${dl-lib})
-target_link_options(zygisk PRIVATE -Wl,-z,max-page-size=16384)
+target_link_options(zygisk PRIVATE
+    -Wl,-z,max-page-size=16384
+    -Wl,--exclude-libs,ALL
+)
 
 # Some Zygisk loaders map modules themselves rather than using Bionic's
 # dlopen. They may not register PT_TLS or resolve TLSDESC/DTPMOD relocations.
