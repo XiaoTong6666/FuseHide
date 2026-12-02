@@ -150,7 +150,10 @@ target_link_options(zygisk PRIVATE -Wl,-z,max-page-size=16384)
 # objects. libfusehide.so is loaded through Bionic and does not need this.
 if(ANDROID)
     target_compile_options(zygisk PRIVATE -femulated-tls)
-    target_compile_options(dobby PRIVATE -femulated-tls)
+    target_compile_options(dobby PRIVATE
+        -femulated-tls
+        $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>
+    )
     add_custom_command(TARGET zygisk POST_BUILD
         COMMAND "${CMAKE_COMMAND}"
             "-DREADELF=${CMAKE_READELF}"
