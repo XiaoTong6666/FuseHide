@@ -28,9 +28,8 @@ void InstallMinimalCoreHooks(const ModuleInfo& module, const FileElfContext& fil
             "hook is_bpf_backing_path failed");
     }
 
-    InstallFileCompareHookIfNeeded(fileContext.elfInfo, kStrcasecmpSymbol, kStrcasecmpSymbol,
-                                   reinterpret_cast<void*>(+WrappedStrcasecmp),
-                                   &process.originalStrcasecmp, "strcasecmp");
+    // NodeCompare orders existing MediaProvider children using strcasecmp.
+    // Never change this process-wide ordering after nodes have been inserted.
     InstallFileCompareHookIfNeeded(fileContext.elfInfo, kEqualsIgnoreCaseSymbols[0],
                                    kEqualsIgnoreCaseSymbols[1],
                                    reinterpret_cast<void*>(+WrappedEqualsIgnoreCaseAbi),
@@ -322,12 +321,6 @@ void InstallAdvancedCoreHooks(const ModuleInfo& module, CoreHookStatus* status) 
     if (useRuntimeElf) {
         auto runtimeDyn = ParseRuntimeDynamicInfo(module);
         if (runtimeDyn.has_value()) {
-            if (!status->strcasecmp) {
-                PatchRuntimeRelocationSlots(*runtimeDyn, module.base, ps, kStrcasecmpSymbol,
-                                            kStrcasecmpSymbol,
-                                            reinterpret_cast<void*>(+WrappedStrcasecmp),
-                                            &process.originalStrcasecmp, "strcasecmp");
-            }
             if (!status->equalsIgnoreCase) {
                 PatchRuntimeRelocationSlots(*runtimeDyn, module.base, ps,
                                             kEqualsIgnoreCaseSymbols[0],
@@ -337,12 +330,6 @@ void InstallAdvancedCoreHooks(const ModuleInfo& module, CoreHookStatus* status) 
             }
         }
     } else if (auto fileContext = BuildFileElfContext(module); fileContext.has_value()) {
-        if (!status->strcasecmp) {
-            InstallFileCompareHookIfNeeded(fileContext->elfInfo, kStrcasecmpSymbol,
-                                           kStrcasecmpSymbol,
-                                           reinterpret_cast<void*>(+WrappedStrcasecmp),
-                                           &process.originalStrcasecmp, "strcasecmp");
-        }
         if (!status->equalsIgnoreCase) {
             InstallFileCompareHookIfNeeded(fileContext->elfInfo, kEqualsIgnoreCaseSymbols[0],
                                            kEqualsIgnoreCaseSymbols[1],

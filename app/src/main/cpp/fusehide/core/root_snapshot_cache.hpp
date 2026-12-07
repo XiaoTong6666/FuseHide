@@ -12,10 +12,19 @@ template <typename Entries>
 std::optional<Entries> LookupRootSnapshotCache(uint32_t uid, std::string_view canonicalRootPath,
                                                const std::shared_ptr<const CompiledHideRule>& rule);
 
+struct RootSnapshotReadStamp {
+    SessionToken session;
+    uint64_t configGeneration;
+    uint64_t packageSetGeneration;
+    uint64_t parentGeneration;
+};
+
+RootSnapshotReadStamp CaptureRootSnapshotReadStamp();
+
 template <typename Entries>
 void MaybeStoreRootSnapshotCache(uint32_t uid, std::string_view canonicalRootPath,
                                  const std::shared_ptr<const CompiledHideRule>& rule,
-                                 const Entries& entries);
+                                 const Entries& entries, const RootSnapshotReadStamp& stamp);
 
 // Root mutations are invalidated only after a successful FUSE reply.
 void BumpRootSnapshotParentGeneration(const char* reason);
