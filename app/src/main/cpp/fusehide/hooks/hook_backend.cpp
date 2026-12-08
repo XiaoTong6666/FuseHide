@@ -186,7 +186,7 @@ void RefreshCoreHookStatus(const ModuleInfo& module, CoreHookStatus* status) {
 }
 
 bool HasAllCoreHooks(const CoreHookStatus& status) {
-    return status.appAccessible && status.packageOwned && status.bpfBacking &&
+    return status.appAccessible && status.packageOwned && status.bpfBacking && status.strcasecmp &&
            status.equalsIgnoreCase;
 }
 

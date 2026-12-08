@@ -56,14 +56,14 @@ namespace {
 
 bool CanCacheRootSnapshotEntries(const DirectoryEntries& entries) {
     if (entries.empty()) {
-        return false;
+        return true;
     }
     const auto& first = entries.front();
     return first != nullptr && !first->d_name.empty();
 }
 
 bool CanCacheRootSnapshotEntries(const ValueDirectoryEntries& entries) {
-    return !entries.empty() && !entries.front().d_name.empty();
+    return entries.empty() || !entries.front().d_name.empty();
 }
 
 template <typename Entries>
@@ -172,27 +172,20 @@ std::optional<Entries> LookupRootSnapshotCache(
     }
 }
 
-RootSnapshotReadStamp CaptureRootSnapshotReadStamp() {
-    return {CurrentSessionToken(), gHideConfigGeneration.load(std::memory_order_acquire),
-            gUidPackageSetGeneration.load(std::memory_order_acquire),
-            gRootSnapshotParentGeneration.load(std::memory_order_acquire)};
-}
-
 template <typename Entries>
 void MaybeStoreRootSnapshotCache(uint32_t uid, std::string_view path,
                                  const std::shared_ptr<const CompiledHideRule>& rule,
-                                 const Entries& entries, const RootSnapshotReadStamp& stamp) {
+                                 const Entries& entries) {
     const SessionToken token = CurrentSessionToken();
     const std::string canonicalPath = std::string(path);
-    if (!token || token != stamp.session || canonicalPath.empty() ||
-        !CanCacheRootSnapshotEntries(entries)) {
+    if (!token || canonicalPath.empty() || !CanCacheRootSnapshotEntries(entries)) {
         return;
     }
 
     const uint64_t fingerprint = EffectiveHideRuleFingerprint(rule);
-    const uint64_t configGeneration = stamp.configGeneration;
-    const uint64_t packageSetGeneration = stamp.packageSetGeneration;
-    const uint64_t parentGeneration = stamp.parentGeneration;
+    const uint64_t configGeneration = gHideConfigGeneration.load(std::memory_order_acquire);
+    const uint64_t packageSetGeneration = gUidPackageSetGeneration.load(std::memory_order_acquire);
+    const uint64_t parentGeneration = gRootSnapshotParentGeneration.load(std::memory_order_acquire);
     auto snapshot = [&]() {
         if constexpr (std::is_same_v<Entries, DirectoryEntries>) {
             return std::make_shared<const Entries>(CloneDirectoryEntries(entries));
@@ -311,7 +304,6 @@ void ClearPendingRootSnapshotMutations() {
 
 void ClearRootSnapshotCache() {
     std::lock_guard<std::mutex> lock(gRootSnapshotCacheMutex);
-    gRootSnapshotParentGeneration.fetch_add(1, std::memory_order_acq_rel);
     gRootSnapshotCache.clear();
 }
 
@@ -323,9 +315,9 @@ template std::optional<ValueDirectoryEntries> LookupRootSnapshotCache<ValueDirec
     uint32_t, std::string_view, const std::shared_ptr<const CompiledHideRule>&);
 template void MaybeStoreRootSnapshotCache<DirectoryEntries>(
     uint32_t, std::string_view, const std::shared_ptr<const CompiledHideRule>&,
-    const DirectoryEntries&, const RootSnapshotReadStamp&);
+    const DirectoryEntries&);
 template void MaybeStoreRootSnapshotCache<ValueDirectoryEntries>(
     uint32_t, std::string_view, const std::shared_ptr<const CompiledHideRule>&,
-    const ValueDirectoryEntries&, const RootSnapshotReadStamp&);
+    const ValueDirectoryEntries&);
 
 }  // namespace fusehide
