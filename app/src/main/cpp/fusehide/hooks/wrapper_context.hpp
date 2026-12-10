@@ -100,7 +100,7 @@ class ScopedFuseRequestSession final {
 
 bool SnapshotActiveReaddirContext(fuse_req_t req, PendingReaddirContext* out);
 void UpdateActiveReaddirPath(uint64_t reqUnique, std::string_view path);
-void CompletePendingReaddirContext(fuse_req_t req, uint32_t reqUid);
+void CompletePendingReaddirContext(uint64_t reqUnique, uint32_t reqUid);
 
 std::string_view TrimTrailingSlashes(std::string_view path);
 bool IsVisibleRootPath(std::string_view path);

@@ -92,13 +92,10 @@ void UpdateActiveReaddirPath(uint64_t reqUnique, std::string_view path) {
     SetPendingReaddirPath(reqUnique, gActiveReaddirContext.pending.path);
 }
 
-void CompletePendingReaddirContext(fuse_req_t req, uint32_t reqUid) {
-    if (req == nullptr) {
-        return;
-    }
-    if (gActiveReaddirContext.depth != 0 && gActiveReaddirContext.reqUnique == req->unique) {
+void CompletePendingReaddirContext(uint64_t reqUnique, uint32_t reqUid) {
+    if (gActiveReaddirContext.depth != 0 && gActiveReaddirContext.reqUnique == reqUnique) {
         if (gActiveReaddirContext.globalBacked) {
-            RemovePendingReaddirContext(req->unique);
+            RemovePendingReaddirContext(reqUnique);
             gActiveReaddirContext.globalBacked = false;
         }
         return;
@@ -109,7 +106,7 @@ void CompletePendingReaddirContext(fuse_req_t req, uint32_t reqUid) {
     if (reqUid != 0 && BorrowHideRuleForUid(reqUid) == nullptr) {
         return;
     }
-    RemovePendingReaddirContext(req->unique);
+    RemovePendingReaddirContext(reqUnique);
 }
 
 std::string_view TrimTrailingSlashes(std::string_view path) {

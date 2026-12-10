@@ -109,6 +109,7 @@ extern "C" int WrappedReplyEntry(fuse_req_t req, const struct fuse_entry_param* 
     const ScopedFuseRequestSession scopedSession(req);
     const auto fn = gOriginalReplyEntry.get();
     const uint32_t lookupUid = RuntimeState::ReqUid(req);
+    const uint64_t reqUnique = req != nullptr ? req->unique : 0;
     // A positive MediaProvider lookup is direct evidence of the returned
     // child's current parent/name, *provided that the parent itself has a
     // verified path*. This closes the rename fallback gap on devices whose
@@ -189,8 +190,7 @@ extern "C" int WrappedReplyEntry(fuse_req_t req, const struct fuse_entry_param* 
         if (auto ret = ReplyErrorBridge::Reply(req, ENOENT, "fuse_reply_entry"); ret.has_value()) {
             DebugLogPrint(4, "FUSE",
                           "hide lookup entry uid=%u req=%lu ino=%s root=%d child=%d ret=%d",
-                          static_cast<unsigned>(RuntimeState::ReqUid(req)),
-                          req ? (unsigned long)req->unique : 0UL,
+                          static_cast<unsigned>(lookupUid), static_cast<unsigned long>(reqUnique),
                           e != nullptr ? InodePath(e->ino).c_str() : "(null)",
                           gTrackRootHiddenLookup ? 1 : 0, gTrackHiddenSubtreeLookup ? 1 : 0, *ret);
             RuntimeState::ScheduleHiddenEntryInvalidation();
@@ -296,8 +296,8 @@ extern "C" int WrappedReplyEntry(fuse_req_t req, const struct fuse_entry_param* 
                       gTrackRootHiddenLookup ? 1 : 0, gTrackHiddenSubtreeLookup ? 1 : 0,
                       exactHiddenTargetReplyEntry ? 1 : 0);
     }
-    int ret = fn ? fn(req, replyEntry) : -1;
-    const std::string replyIno = replyEntry != nullptr ? InodePath(replyEntry->ino) : "(null)";
+    // The terminal reply consumes req. Keep the diagnostic values independently.
+    const auto replyInode = replyEntry != nullptr ? std::optional{replyEntry->ino} : std::nullopt;
     const double replyEntryTimeout = replyEntry != nullptr ? replyEntry->entry_timeout : 0.0;
     const double replyAttrTimeout = replyEntry != nullptr ? replyEntry->attr_timeout : 0.0;
     const unsigned long replyBpfFd =
@@ -308,10 +308,12 @@ extern "C" int WrappedReplyEntry(fuse_req_t req, const struct fuse_entry_param* 
         replyEntry != nullptr ? (unsigned long)replyEntry->backing_action : 0UL;
     const unsigned long replyBackingFd =
         replyEntry != nullptr ? (unsigned long)replyEntry->backing_fd : 0UL;
+    int ret = fn ? fn(req, replyEntry) : -1;
+    const std::string replyIno = replyInode ? InodePath(*replyInode) : "(null)";
     DebugLogPrint(3, "FUSE",
                   "fuse_reply_entry: req=%lu ino=%s timeout=%.2le attr_timeout=%.2le bpf_fd=%lu "
                   "bpf_action=%lu backing_action=%lu backing_fd=%lu ret=%d",
-                  req ? (unsigned long)req->unique : 0UL, replyIno.c_str(), replyEntryTimeout,
+                  static_cast<unsigned long>(reqUnique), replyIno.c_str(), replyEntryTimeout,
                   replyAttrTimeout, replyBpfFd, replyBpfAction, replyBackingAction, replyBackingFd,
                   ret);
     return ret;
@@ -528,6 +530,8 @@ extern "C" int WrappedReplyBuf(fuse_req_t req, const char* buf, size_t size) {
     if (gReaddirplusContinuation != nullptr && gReaddirplusContinuation->req == req)
         gReaddirplusContinuation->replySent = true;
 #endif
+    // fuse_reply_buf() consumes req even when sending the reply fails.
+    const uint64_t reqUnique = req ? req->unique : 0;
     int ret = fn ? fn(req, replyBuf, replySize) : -1;
     if (DebugLoggingEnabled()) {
         if (filterPlainReaddir || filterReaddirplus || filterPostfilterReaddir ||
@@ -536,15 +540,15 @@ extern "C" int WrappedReplyBuf(fuse_req_t req, const char* buf, size_t size) {
                           "hide-diag readdir_reply req=%llu req_uid=%u filter_uid=%u ino=0x%llx "
                           "mode=%d/%d/%d input_bytes=%zu output_bytes=%zu removed=%zu "
                           "filter=%s ret=%d",
-                          req ? static_cast<unsigned long long>(req->unique) : 0ULL,
-                          static_cast<unsigned>(reqUid), static_cast<unsigned>(filterUid),
+                          static_cast<unsigned long long>(reqUnique), static_cast<unsigned>(reqUid),
+                          static_cast<unsigned>(filterUid),
                           static_cast<unsigned long long>(filterIno), filterPlainReaddir ? 1 : 0,
                           filterReaddirplus ? 1 : 0, filterPostfilterReaddir ? 1 : 0, size,
                           replySize, removedCount, filterMode ? filterMode : "none", ret);
         }
     }
     if (hasPendingContext) {
-        CompletePendingReaddirContext(req, reqUid);
+        CompletePendingReaddirContext(reqUnique, reqUid);
     }
     if (removedCount != 0) {
         DebugLogPrint(4, "FUSE",
@@ -556,7 +560,7 @@ extern "C" int WrappedReplyBuf(fuse_req_t req, const char* buf, size_t size) {
         DebugLogPrint(3, "FUSE", "pf_lookup_postfilter fuse_reply_buf req=%p", req);
     } else {
         DebugLogPrint(3, "FUSE", "fuse_reply_buf: req=%lu size=%zu ret=%d",
-                      req ? (unsigned long)req->unique : 0UL, replySize, ret);
+                      static_cast<unsigned long>(reqUnique), replySize, ret);
     }
     return ret;
 }
@@ -572,7 +576,8 @@ extern "C" int WrappedReplyErr(fuse_req_t req, int err) {
     // Root mutations are tracked when the request is issued, but the snapshot must only be bumped
     // after the kernel-visible reply succeeds.
     const auto pendingRootMutation = TakePendingRootSnapshotMutation(req);
-    CompletePendingReaddirContext(req, RuntimeState::ReqUid(req));
+    if (req != nullptr)
+        CompletePendingReaddirContext(req->unique, RuntimeState::ReqUid(req));
     err = MaybeRewriteHiddenLeakErrno(req, err, "fuse_reply_err");
     if (DebugLoggingEnabled()) {
         if (err == ENOENT) {
