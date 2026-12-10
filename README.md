@@ -1,16 +1,14 @@
-# FuseHide 1.239
+# FuseHide 1.240
 
-- **Version:** `1.239`
-- **VersionCode:** `239`
-- **Commit:** [`89c1e48`](https://github.com/XiaoTong6666/FuseHide/commit/89c1e486b4443282f5c2e6233a92f441fb536202)
-- **Build time:** `5m 16s`
-- **SHA256:** `c7a410d7f792fe98297db3cc446c9dcd1d4e10e2e13a67871931de1fadcc04d4`
+- **Version:** `1.240`
+- **VersionCode:** `240`
+- **Commit:** [`d642e7b`](https://github.com/XiaoTong6666/FuseHide/commit/d642e7beb8d249b2025bd58aff7ad568dd338417)
+- **Build time:** `5m 07s`
+- **SHA256:** `0cba4a137c308d51a28623c5040e6eda68cb47b1b635873680d1a3df4dfbb84c`
 
 ## Message
 
 ```text
-Revert "fix(fuse): correct snapshot caching, reply lifetimes and directory ordering, Meow"
-
-This reverts commit 349f5c65eef80f455de5a01913b6fd0c913d7ce7.
+fix(reply): avoid request access after terminal replies, Meow
 
 ```
