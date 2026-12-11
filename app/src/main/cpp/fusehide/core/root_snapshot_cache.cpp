@@ -172,20 +172,27 @@ std::optional<Entries> LookupRootSnapshotCache(
     }
 }
 
+RootSnapshotReadStamp CaptureRootSnapshotReadStamp() {
+    return {CurrentSessionToken(), gHideConfigGeneration.load(std::memory_order_acquire),
+            gUidPackageSetGeneration.load(std::memory_order_acquire),
+            gRootSnapshotParentGeneration.load(std::memory_order_acquire)};
+}
+
 template <typename Entries>
 void MaybeStoreRootSnapshotCache(uint32_t uid, std::string_view path,
                                  const std::shared_ptr<const CompiledHideRule>& rule,
-                                 const Entries& entries) {
+                                 const Entries& entries, const RootSnapshotReadStamp& stamp) {
     const SessionToken token = CurrentSessionToken();
     const std::string canonicalPath = std::string(path);
-    if (!token || canonicalPath.empty() || !CanCacheRootSnapshotEntries(entries)) {
+    if (!token || token != stamp.session || canonicalPath.empty() ||
+        !CanCacheRootSnapshotEntries(entries)) {
         return;
     }
 
     const uint64_t fingerprint = EffectiveHideRuleFingerprint(rule);
-    const uint64_t configGeneration = gHideConfigGeneration.load(std::memory_order_acquire);
-    const uint64_t packageSetGeneration = gUidPackageSetGeneration.load(std::memory_order_acquire);
-    const uint64_t parentGeneration = gRootSnapshotParentGeneration.load(std::memory_order_acquire);
+    const uint64_t configGeneration = stamp.configGeneration;
+    const uint64_t packageSetGeneration = stamp.packageSetGeneration;
+    const uint64_t parentGeneration = stamp.parentGeneration;
     auto snapshot = [&]() {
         if constexpr (std::is_same_v<Entries, DirectoryEntries>) {
             return std::make_shared<const Entries>(CloneDirectoryEntries(entries));
@@ -196,8 +203,8 @@ void MaybeStoreRootSnapshotCache(uint32_t uid, std::string_view path,
     }();
 
     std::lock_guard<std::mutex> lock(gRootSnapshotCacheMutex);
-    // Recheck all generations after the expensive directory read/filter work so a concurrent rule
-    // or root mutation change becomes a miss instead of storing stale filtered entries.
+    // Compare with the stamp from before rule resolution and directory enumeration,
+    // not a generation sampled after the potentially stale entries were produced.
     if (gHideConfigGeneration.load(std::memory_order_acquire) != configGeneration ||
         gUidPackageSetGeneration.load(std::memory_order_acquire) != packageSetGeneration ||
         gRootSnapshotParentGeneration.load(std::memory_order_acquire) != parentGeneration) {
@@ -304,6 +311,7 @@ void ClearPendingRootSnapshotMutations() {
 
 void ClearRootSnapshotCache() {
     std::lock_guard<std::mutex> lock(gRootSnapshotCacheMutex);
+    gRootSnapshotParentGeneration.fetch_add(1, std::memory_order_acq_rel);
     gRootSnapshotCache.clear();
 }
 
@@ -315,9 +323,9 @@ template std::optional<ValueDirectoryEntries> LookupRootSnapshotCache<ValueDirec
     uint32_t, std::string_view, const std::shared_ptr<const CompiledHideRule>&);
 template void MaybeStoreRootSnapshotCache<DirectoryEntries>(
     uint32_t, std::string_view, const std::shared_ptr<const CompiledHideRule>&,
-    const DirectoryEntries&);
+    const DirectoryEntries&, const RootSnapshotReadStamp&);
 template void MaybeStoreRootSnapshotCache<ValueDirectoryEntries>(
     uint32_t, std::string_view, const std::shared_ptr<const CompiledHideRule>&,
-    const ValueDirectoryEntries&);
+    const ValueDirectoryEntries&, const RootSnapshotReadStamp&);
 
 }  // namespace fusehide

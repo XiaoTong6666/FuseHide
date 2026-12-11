@@ -343,6 +343,8 @@ extern "C" int WrappedReplyAttr(fuse_req_t req, const struct stat* attr, double 
 // https://android.googlesource.com/platform/packages/providers/MediaProvider/+/refs/heads/android14-release/jni/FuseDaemon.cpp#1997
 extern "C" int WrappedReplyBuf(fuse_req_t req, const char* buf, size_t size) {
     const ScopedFuseRequestSession scopedSession(req);
+    const uint64_t reqUnique = req ? req->unique : 0;
+    auto* diagnostics = ActiveReaddirDiagnostics(reqUnique);
     const auto fn = gOriginalReplyBuf.get();
     const char* replyBuf = buf;
     size_t replySize = size;
@@ -520,19 +522,81 @@ extern "C" int WrappedReplyBuf(fuse_req_t req, const char* buf, size_t size) {
         if (next) {
             gReaddirplusContinuation->nextOffset = static_cast<off_t>(*next);
             gReaddirplusContinuation->needsNextPage = true;
+            if (diagnostics != nullptr) {
+                ++diagnostics->continuedPages;
+                diagnostics->lastContinuationOffset = *next;
+                if (DebugLoggingEnabled()) {
+                    FH_LOG(ANDROID_LOG_INFO, "FUSE",
+                           "readdir-diag phase=page_continue req=%llu old_offset=%lld "
+                           "next_offset=%lld input_bytes=%zu removed=%zu reply_sent=0",
+                           static_cast<unsigned long long>(reqUnique),
+                           static_cast<long long>(gReaddirplusContinuation->currentOffset),
+                           static_cast<long long>(*next), size, removedCount);
+                }
+            }
             return 0;  // Do not send an EOF reply while the directory has more entries.
         }
         FH_LOG(ANDROID_LOG_ERROR, "FUSE", "readdirplus invalid continuation cookie req=%lu",
                req ? static_cast<unsigned long>(req->unique) : 0UL);
         gReaddirplusContinuation->replySent = true;
-        return ReplyErrorBridge::Reply(req, EIO, "readdirplus cookie").value_or(-EIO);
+        const int ret = ReplyErrorBridge::Reply(req, EIO, "readdirplus cookie").value_or(-EIO);
+        if (diagnostics != nullptr)
+            diagnostics->RecordReply(0, ret, EIO, true, removedCount);
+        return ret;
     }
     if (gReaddirplusContinuation != nullptr && gReaddirplusContinuation->req == req)
         gReaddirplusContinuation->replySent = true;
 #endif
+    // Inspect only validated wire layouts. This is observation-only: preserve
+    // replyBuf, replySize, the kernel cookie, and the original send call.
+    const bool readOutLayout = filterPostfilterReaddir ||
+                               (filterMode != nullptr &&
+                                (std::strcmp(filterMode, "auto_read_out_dirent") == 0 ||
+                                 std::strcmp(filterMode, "fallback_parent_read_out_dirent") == 0));
+    const ReaddirWireLayout wireLayout =
+        readOutLayout ? ReaddirWireLayout::ReadOutDirent
+        : filterReaddirplus ||
+                (diagnostics != nullptr && std::strcmp(diagnostics->operation, "READDIRPLUS") == 0)
+            ? ReaddirWireLayout::Direntplus
+        : filterPlainReaddir ||
+                (diagnostics != nullptr && std::strcmp(diagnostics->operation, "READDIR") == 0)
+            ? ReaddirWireLayout::Dirent
+            : ReaddirWireLayout::Unknown;
+    const bool diagnoseReply =
+        diagnostics != nullptr && (DebugLoggingEnabled() || fn == nullptr || removedCount != 0 ||
+                                   (size != 0 && replySize == 0));
+    if (diagnoseReply) {
+        diagnostics->RecordReplyWire(buf, size, replyBuf, replySize, removedCount, wireLayout,
+                                     filterMode);
+        diagnostics->replyOriginalPresent = fn != nullptr;
+        FH_LOG(diagnostics->suppressedPage ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "FUSE",
+               "readdir-diag phase=reply_prepare req=%llu uid=%u layout=%s filter=%s "
+               "input_bytes=%zu output_bytes=%zu removed=%zu input_valid=%d input_records=%zu "
+               "input_last_cookie=%llu output_valid=%d output_records=%zu "
+               "output_last_cookie=%llu requested_offset=%lld candidate_early_eof=%d "
+               "original_reply_present=%d",
+               static_cast<unsigned long long>(reqUnique), static_cast<unsigned>(reqUid),
+               ReaddirWireLayoutName(wireLayout), filterMode != nullptr ? filterMode : "none", size,
+               replySize, removedCount, diagnostics->replyInputWire.valid ? 1 : 0,
+               diagnostics->replyInputWire.records,
+               static_cast<unsigned long long>(diagnostics->replyInputWire.lastCookie),
+               diagnostics->replyOutputWire.valid ? 1 : 0, diagnostics->replyOutputWire.records,
+               static_cast<unsigned long long>(diagnostics->replyOutputWire.lastCookie),
+               static_cast<long long>(diagnostics->offset), diagnostics->suppressedPage ? 1 : 0,
+               fn != nullptr ? 1 : 0);
+    }
     // fuse_reply_buf() consumes req even when sending the reply fails.
-    const uint64_t reqUnique = req ? req->unique : 0;
     int ret = fn ? fn(req, replyBuf, replySize) : -1;
+    if (diagnostics != nullptr) {
+        diagnostics->replyOriginalPresent = fn != nullptr;
+        const bool empty = replySize == 0 || (readOutLayout && replySize == sizeof(fuse_read_out));
+        diagnostics->RecordReply(replySize, ret, 0, empty, removedCount);
+    }
+    if (diagnoseReply) {
+        FH_LOG(ret < 0 ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "FUSE",
+               "readdir-diag phase=reply_done req=%llu ret=%d reply_invoked=%d",
+               static_cast<unsigned long long>(reqUnique), ret, fn != nullptr ? 1 : 0);
+    }
     if (DebugLoggingEnabled()) {
         if (filterPlainReaddir || filterReaddirplus || filterPostfilterReaddir ||
             (hasPendingContext && filterIno != 0)) {
@@ -567,6 +631,8 @@ extern "C" int WrappedReplyBuf(fuse_req_t req, const char* buf, size_t size) {
 
 extern "C" int WrappedReplyErr(fuse_req_t req, int err) {
     const ScopedFuseRequestSession scopedSession(req);
+    const uint64_t reqUnique = req ? req->unique : 0;
+    auto* diagnostics = ActiveReaddirDiagnostics(reqUnique);
 #if defined(__x86_64__)
     if (gReaddirplusContinuation != nullptr && gReaddirplusContinuation->req == req)
         gReaddirplusContinuation->replySent = true;
@@ -653,6 +719,10 @@ extern "C" int WrappedReplyErr(fuse_req_t req, int err) {
             RuntimeState::ScheduleSpecificEntryInvalidation(rename.targetParent, rename.targetName);
     }
     int ret = fn ? fn(req, err) : -1;
+    if (diagnostics != nullptr) {
+        diagnostics->replyOriginalPresent = fn != nullptr;
+        diagnostics->RecordReply(0, ret, err, true, 0);
+    }
     if (gActiveRenameTracking != nullptr && gActiveRenameTracking->req == req && err == 0 &&
         ret == 0)
         gActiveRenameTracking->success = true;

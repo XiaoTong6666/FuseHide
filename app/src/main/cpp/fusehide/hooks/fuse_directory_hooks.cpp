@@ -130,8 +130,24 @@ Entries WrappedGetDirectoryEntriesForAbi(OriginalFn fn, void* wrapper, uint32_t 
     const std::string_view path = AbiStringView(pathArg);
     // Cache only the already-filtered visible root listing. Nested directories still rely on the
     // normal tracked-path invalidation path because their visibility is not just a root child set.
+    const auto readStamp = CaptureRootSnapshotReadStamp();
+    auto* diagnostics = ActiveReaddirDiagnostics(gCurrentReaddirReqUnique);
+    if (diagnostics != nullptr)
+        diagnostics->directoryPath.assign(path.data(), path.size());
+    // The matching end summary is unavailable when the original directory read
+    // itself stalls. Keep the entry marker behind the existing verbose switch.
+    if (diagnostics != nullptr) {
+        DebugLogPrint(4, "FUSE", "readdir-diag phase=get_dir_begin req=%llu uid=%u path=%s",
+                      static_cast<unsigned long long>(gCurrentReaddirReqUnique),
+                      static_cast<unsigned>(uid), DebugPreview(path).c_str());
+    }
+    const auto ruleStart = ReaddirDiagnostics::Clock::now();
     const std::shared_ptr<const CompiledHideRule> rule =
         IsVisibleRootPath(path) ? ResolveHideRuleForUid(uid) : nullptr;
+    if (diagnostics != nullptr) {
+        diagnostics->ruleResolveTime += ReaddirDiagnostics::Clock::now() - ruleStart;
+        diagnostics->nullDirp |= dirp == nullptr;
+    }
     if (gCurrentReaddirReqUnique != 0) {
         UpdateActiveReaddirPath(gCurrentReaddirReqUnique, path);
         if (gActiveReaddirContext.depth != 0 &&
@@ -144,9 +160,23 @@ Entries WrappedGetDirectoryEntriesForAbi(OriginalFn fn, void* wrapper, uint32_t 
     }
 
     if (dirp != nullptr) {
-        if (auto cachedEntries =
-                LookupRootSnapshotCache<Entries>(uid, CanonicalRootSnapshotPath(path), rule);
-            cachedEntries.has_value()) {
+        const auto cacheStart = ReaddirDiagnostics::Clock::now();
+        auto cachedEntries =
+            LookupRootSnapshotCache<Entries>(uid, CanonicalRootSnapshotPath(path), rule);
+        if (diagnostics != nullptr)
+            diagnostics->cacheLookupTime += ReaddirDiagnostics::Clock::now() - cacheStart;
+        if (cachedEntries.has_value()) {
+            if (diagnostics != nullptr)
+                diagnostics->RecordDirectory(true, 0, cachedEntries->size(),
+                                             "cache_empty_origin_unknown");
+            if (cachedEntries->empty() || DebugLoggingEnabled()) {
+                FH_LOG(cachedEntries->empty() ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "FUSE",
+                       "readdir-diag phase=cache_hit req=%llu uid=%u path=%s entries=%zu "
+                       "raw_known=0",
+                       static_cast<unsigned long long>(gCurrentReaddirReqUnique),
+                       static_cast<unsigned>(uid), DebugPreview(path).c_str(),
+                       cachedEntries->size());
+            }
             if (DebugLoggingEnabled()) {
                 if (IsVisibleRootPath(path)) {
                     DebugLogPrint(4, "FUSE",
@@ -162,12 +192,79 @@ Entries WrappedGetDirectoryEntriesForAbi(OriginalFn fn, void* wrapper, uint32_t 
     }
 
     Entries entries;
+    const size_t lowerRemovedBefore = diagnostics != nullptr ? diagnostics->lowerFsRemoved : 0;
+    const auto getDirStart = ReaddirDiagnostics::Clock::now();
+    if (diagnostics != nullptr) {
+        DebugLogPrint(4, "FUSE", "readdir-diag phase=original_call req=%llu uid=%u path=%s",
+                      static_cast<unsigned long long>(gCurrentReaddirReqUnique),
+                      static_cast<unsigned>(uid), DebugPreview(path).c_str());
+    }
     {
         const ScopedPathPolicyContext scopedPath(uid, path);
         entries = fn ? fn(wrapper, uid, pathArg, dirp) : Entries();
     }
+    const auto getDirElapsed = ReaddirDiagnostics::Clock::now() - getDirStart;
+    if (diagnostics != nullptr)
+        diagnostics->getDirTime += getDirElapsed;
     const size_t rawCount = entries.size();
+    // MediaProviderWrapper::GetDirectoryEntries has already combined the Java
+    // database response with lower-fs directories. This is NOT the raw SQL count.
+    const auto firstEntryNameEmpty = [&]() {
+        if (entries.empty())
+            return false;
+        if constexpr (std::is_same_v<Entries, DirectoryEntries>)
+            return entries.front() != nullptr && entries.front()->d_name.empty();
+        else
+            return entries.front().d_name.empty();
+    }();
+    const int originalError = [&]() {
+        if (!firstEntryNameEmpty)
+            return 0;
+        if constexpr (std::is_same_v<Entries, DirectoryEntries>)
+            return entries.front()->d_type;
+        else
+            return entries.front().d_type;
+    }();
+    const char* originalStatus = fn == nullptr         ? "missing_original"
+                                 : rawCount == 0       ? "empty_aggregate"
+                                 : firstEntryNameEmpty ? "error_marker"
+                                                       : "entries";
+    if (diagnostics != nullptr) {
+        diagnostics->originalStatus = originalStatus;
+        diagnostics->originalError = originalError;
+        if (rawCount == 0 || firstEntryNameEmpty ||
+            getDirElapsed >= std::chrono::milliseconds(200) || DebugLoggingEnabled()) {
+            FH_LOG(rawCount == 0 || firstEntryNameEmpty ? ANDROID_LOG_WARN : ANDROID_LOG_INFO,
+                   "FUSE",
+                   "readdir-diag phase=original_done req=%llu uid=%u path=%s "
+                   "kind=wrapper_aggregate status=%s raw_entries=%zu error_marker_errno=%d "
+                   "elapsed_ms=%.3f",
+                   static_cast<unsigned long long>(gCurrentReaddirReqUnique),
+                   static_cast<unsigned>(uid), DebugPreview(path).c_str(), originalStatus, rawCount,
+                   originalError, std::chrono::duration<double, std::milli>(getDirElapsed).count());
+        }
+    }
+    const auto filterStart = ReaddirDiagnostics::Clock::now();
     entries = FilterHiddenDirectoryEntries(uid, path, std::move(entries));
+    if (diagnostics != nullptr) {
+        diagnostics->directoryFilterTime += ReaddirDiagnostics::Clock::now() - filterStart;
+        const char* emptyReason = "original_empty";
+        if (fn == nullptr)
+            emptyReason = "missing_original";
+        else if (rawCount != 0 || diagnostics->lowerFsRemoved != lowerRemovedBefore)
+            emptyReason = "directory_filtered_all";
+        else if (dirp == nullptr)
+            emptyReason = "original_empty_no_dirp";
+        diagnostics->RecordDirectory(false, rawCount, entries.size(), emptyReason);
+        if (entries.empty() || entries.size() != rawCount || DebugLoggingEnabled()) {
+            FH_LOG(entries.empty() ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "FUSE",
+                   "readdir-diag phase=filter_done req=%llu uid=%u path=%s "
+                   "original_entries=%zu visible_entries=%zu lower_fs_removed=%zu",
+                   static_cast<unsigned long long>(gCurrentReaddirReqUnique),
+                   static_cast<unsigned>(uid), DebugPreview(path).c_str(), rawCount, entries.size(),
+                   diagnostics->lowerFsRemoved - lowerRemovedBefore);
+        }
+    }
     if (DebugLoggingEnabled()) {
         if (IsVisibleRootPath(path) || (rawCount != entries.size())) {
             DebugLogPrint(4, "FUSE",
@@ -179,7 +276,7 @@ Entries WrappedGetDirectoryEntriesForAbi(OriginalFn fn, void* wrapper, uint32_t 
         }
     }
     if (dirp != nullptr && fn != nullptr) {
-        MaybeStoreRootSnapshotCache(uid, CanonicalRootSnapshotPath(path), rule, entries);
+        MaybeStoreRootSnapshotCache(uid, CanonicalRootSnapshotPath(path), rule, entries, readStamp);
     }
     return entries;
 }
@@ -222,6 +319,8 @@ void WrappedAddDirectoryEntriesFromLowerFsForAbi(OriginalFn fn, DIR* dirp,
 
     const size_t before = entries->size();
     *entries = FilterHiddenDirectoryEntries(uid, parentPath, std::move(*entries));
+    if (auto* diagnostics = ActiveReaddirDiagnostics(gCurrentReaddirReqUnique))
+        diagnostics->lowerFsRemoved += before - entries->size();
     if (entries->size() != before) {
         DebugLogPrint(4, "FUSE",
                       "filter lower-fs dir entries uid=%u parent=%s removed=%zu remaining=%zu",

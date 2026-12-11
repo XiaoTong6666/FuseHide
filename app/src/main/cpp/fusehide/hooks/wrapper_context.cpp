@@ -62,6 +62,79 @@ std::unordered_map<HiddenPathClassificationCacheKey, HiddenPathClassificationCac
     gHiddenPathClassificationCache;
 }  // namespace
 
+ReaddirDiagnostics* ActiveReaddirDiagnostics(uint64_t reqUnique) {
+    if (reqUnique == 0 || gActiveReaddirContext.depth == 0 ||
+        gActiveReaddirContext.reqUnique != reqUnique)
+        return nullptr;
+    return &gActiveReaddirContext.diagnostics;
+}
+
+void LogReaddirDiagnostics(const ActiveReaddirContext& context) {
+    const auto& sample = context.diagnostics;
+    const auto total = ReaddirDiagnostics::Clock::now() - sample.started;
+    if (!sample.ShouldLog(total)) {
+        DebugLogPrint(4, "FUSE",
+                      "readdir-diag phase=complete req=%llu se=%p uid=%u op=%s path=%s "
+                      "reply_observed=%d total_ms=%.3f status=%s",
+                      static_cast<unsigned long long>(context.reqUnique), CurrentSessionToken().se,
+                      static_cast<unsigned>(context.pending.uid), sample.operation,
+                      DebugPreview(sample.directoryPath).c_str(), sample.replyObserved ? 1 : 0,
+                      std::chrono::duration<double, std::milli>(total).count(),
+                      sample.replyObserved ? "normal" : "no_reply_hook_observed");
+        return;
+    }
+
+    const auto ms = [](auto duration) {
+        return std::chrono::duration<double, std::milli>(duration).count();
+    };
+    char replyRet[24];
+    if (sample.replyObserved)
+        std::snprintf(replyRet, sizeof(replyRet), "%d", sample.replyRet);
+    else
+        std::snprintf(replyRet, sizeof(replyRet), "unknown");
+    // Slow/empty summaries remain available with debug logging off. Fast nonempty
+    // requests only produce the optional verbose trace above.
+    FH_LOG(total > std::chrono::milliseconds(200) ? 5 : 4, "FUSE",
+           "readdir-diag phase=complete req=%llu se=%p uid=%u op=%s path=%s ino=0x%llx offset=%lld "
+           "rule_resolve_ms=%.3f get_dir_ms=%.3f cache_lookup_ms=%.3f dir_filter_ms=%.3f "
+           "source=%s raw_entries=%lld filtered_entries=%lld lower_fs_removed=%zu "
+           "original_calls=%zu cache_calls=%zu empty_dir_calls=%zu "
+           "reply_bytes=%zu reply_ret=%s reply_errno=%d reply_observed=%d reply_empty=%d "
+           "reply_removed=%zu null_dirp=%d original_status=%s original_errno=%d "
+           "wire_observed=%d layout=%s filter=%s input_bytes=%zu input_records=%lld "
+           "input_last_cookie=%llu output_records=%lld output_last_cookie=%llu "
+           "candidate_early_eof=%d continued_pages=%zu next_offset=%lld reply_invoked=%d "
+           "total_ms=%.3f slow=%d empty_reason=%s",
+           static_cast<unsigned long long>(context.reqUnique), CurrentSessionToken().se,
+           context.pending.uid, sample.operation, DebugPreview(sample.directoryPath).c_str(),
+           static_cast<unsigned long long>(context.pending.ino),
+           static_cast<long long>(sample.offset), ms(sample.ruleResolveTime), ms(sample.getDirTime),
+           ms(sample.cacheLookupTime), ms(sample.directoryFilterTime), sample.Source(),
+           sample.RawEntriesKnown() ? static_cast<long long>(sample.rawEntries) : -1LL,
+           sample.originalCalls + sample.cacheCalls != 0
+               ? static_cast<long long>(sample.filteredEntries)
+               : -1LL,
+           sample.lowerFsRemoved, sample.originalCalls, sample.cacheCalls,
+           sample.emptyDirectoryCalls, sample.replyBytes, replyRet, sample.replyErrno,
+           sample.replyObserved ? 1 : 0, sample.replyEmpty ? 1 : 0, sample.replyRemoved,
+           sample.nullDirp ? 1 : 0, sample.originalStatus, sample.originalError,
+           sample.replyWireObserved ? 1 : 0, ReaddirWireLayoutName(sample.replyWireLayout),
+           sample.replyFilterMode, sample.replyInputBytes,
+           sample.replyWireObserved && sample.replyInputWire.valid
+               ? static_cast<long long>(sample.replyInputWire.records)
+               : -1LL,
+           static_cast<unsigned long long>(sample.replyInputWire.lastCookie),
+           sample.replyWireObserved && sample.replyOutputWire.valid
+               ? static_cast<long long>(sample.replyOutputWire.records)
+               : -1LL,
+           static_cast<unsigned long long>(sample.replyOutputWire.lastCookie),
+           sample.suppressedPage ? 1 : 0, sample.continuedPages,
+           static_cast<long long>(sample.lastContinuationOffset),
+           sample.replyOriginalPresent ? 1 : 0, ms(total),
+           total > std::chrono::milliseconds(200) ? 1 : 0,
+           sample.emptyReason ? sample.emptyReason : "none");
+}
+
 bool SnapshotActiveReaddirContext(fuse_req_t req, PendingReaddirContext* out) {
     if (req == nullptr || out == nullptr || gActiveReaddirContext.depth == 0 ||
         gActiveReaddirContext.reqUnique != req->unique) {

@@ -15,6 +15,7 @@
 #pragma once
 
 #include "fusehide/core/state.hpp"
+#include "fusehide/hooks/readdir_diagnostics.hpp"
 
 namespace fusehide {
 
@@ -45,6 +46,7 @@ struct ActiveReaddirContext {
     uint32_t depth = 0;
     bool globalBacked = false;
     PendingReaddirContext pending;
+    ReaddirDiagnostics diagnostics;
 };
 
 extern thread_local ActiveReaddirContext gActiveReaddirContext;
@@ -99,6 +101,8 @@ class ScopedFuseRequestSession final {
 };
 
 bool SnapshotActiveReaddirContext(fuse_req_t req, PendingReaddirContext* out);
+ReaddirDiagnostics* ActiveReaddirDiagnostics(uint64_t reqUnique);
+void LogReaddirDiagnostics(const ActiveReaddirContext& context);
 void UpdateActiveReaddirPath(uint64_t reqUnique, std::string_view path);
 void CompletePendingReaddirContext(uint64_t reqUnique, uint32_t reqUid);
 

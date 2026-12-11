@@ -21,6 +21,15 @@ namespace fusehide {
 
 namespace {
 
+// Log an absent original even when a request context cannot be constructed.
+// Returning without a FUSE reply is abnormal; this log does not change that path.
+void LogMissingReaddirOriginal(const char* operation, fuse_req_t req, uint32_t uid, uint64_t ino) {
+    FH_LOG(ANDROID_LOG_ERROR, "FUSE",
+           "readdir-diag phase=missing_original req=%llu uid=%u op=%s ino=0x%llx",
+           static_cast<unsigned long long>(req != nullptr ? req->unique : 0),
+           static_cast<unsigned>(uid), operation, static_cast<unsigned long long>(ino));
+}
+
 // Keep entry-point diagnostics for device ABI investigations. The runtime
 // switch avoids expensive probes in Release without compiling the code out.
 void DebugRootCallbackProbe(size_t kind, const char* operation, uint64_t inode,
@@ -39,7 +48,9 @@ void DebugRootCallbackProbe(size_t kind, const char* operation, uint64_t inode,
 
 class ScopedReaddirContext final {
    public:
-    ScopedReaddirContext(fuse_req_t req, uint32_t uid, uint64_t ino) {
+    ScopedReaddirContext(fuse_req_t req, uint32_t uid, uint64_t ino, const char* operation,
+                         off_t offset) {
+        const auto started = ReaddirDiagnostics::Clock::now();
         if (req == nullptr || req->unique == 0) {
             return;
         }
@@ -54,11 +65,27 @@ class ScopedReaddirContext final {
             previousContext_ = gActiveReaddirContext;
         }
 
+        // Record the request before resolving UID rules, which may make a synchronous
+        // PackageManager call. An unmatched begin line identifies a stuck request.
+        DebugLogPrint(4, "FUSE",
+                      "readdir-diag phase=begin req=%llu se=%p uid=%u op=%s ino=0x%llx "
+                      "offset=%lld",
+                      static_cast<unsigned long long>(reqUnique_), CurrentSessionToken().se,
+                      static_cast<unsigned>(uid), operation, static_cast<unsigned long long>(ino),
+                      static_cast<long long>(offset));
+        const auto ruleStart = ReaddirDiagnostics::Clock::now();
+        const bool globalBacked = uid != 0 && BorrowHideRuleForUid(uid) != nullptr;
+        const auto ruleTime = ReaddirDiagnostics::Clock::now() - ruleStart;
         gActiveReaddirContext = ActiveReaddirContext{
             .reqUnique = reqUnique_,
             .depth = 1,
-            .globalBacked = uid != 0 && BorrowHideRuleForUid(uid) != nullptr,
+            .globalBacked = globalBacked,
             .pending = PendingReaddirContext{uid, ino, {}},
+            .diagnostics = ReaddirDiagnostics{.started = started,
+                                              .operation = operation,
+                                              .offset = offset,
+                                              .directoryPath = {},
+                                              .ruleResolveTime = ruleTime},
         };
         ownsContext_ = true;
         if (gActiveReaddirContext.globalBacked) {
@@ -79,6 +106,7 @@ class ScopedReaddirContext final {
         if (!ownsContext_ || gActiveReaddirContext.reqUnique != reqUnique_) {
             return;
         }
+        LogReaddirDiagnostics(gActiveReaddirContext);
         gActiveReaddirContext =
             previousContext_.has_value() ? std::move(*previousContext_) : ActiveReaddirContext{};
     }
@@ -222,9 +250,10 @@ extern "C" void WrappedPfReaddirPostfilter(fuse_req_t req, uint64_t ino, uint32_
     const uint32_t uid = RuntimeState::ReqUid(req);
     const auto fn = gOriginalPfReaddirPostfilter.get();
     if (fn == nullptr) {
+        LogMissingReaddirOriginal("READDIR_POSTFILTER", req, uid, ino);
         return;
     }
-    const ScopedReaddirContext scopedReaddir(req, uid, ino);
+    const ScopedReaddirContext scopedReaddir(req, uid, ino, "READDIR_POSTFILTER", off_in);
     DebugLogPrint(3, "FUSE",
                   "pf_readdir_postfilter uid=%u ino=%s err=%u off_in=%lld off_out=%lld size=%zu",
                   static_cast<unsigned>(uid), InodePath(ino).c_str(), error_in,
@@ -304,9 +333,10 @@ extern "C" void WrappedPfReaddir(fuse_req_t req, uint64_t ino, size_t size, off_
     const uint32_t uid = RuntimeState::ReqUid(req);
     const auto fn = gOriginalPfReaddir.get();
     if (fn == nullptr) {
+        LogMissingReaddirOriginal("READDIR", req, uid, ino);
         return;
     }
-    const ScopedReaddirContext scopedReaddir(req, uid, ino);
+    const ScopedReaddirContext scopedReaddir(req, uid, ino, "READDIR", off);
     DebugLogPrint(3, "FUSE", "pf_readdir uid=%u ino=%s size=%zu off=%lld",
                   static_cast<unsigned>(uid), InodePath(ino).c_str(), size,
                   static_cast<long long>(off));
@@ -327,9 +357,10 @@ extern "C" void WrappedDoReaddirCommon(fuse_req_t req, uint64_t ino, size_t size
     const uint32_t uid = RuntimeState::ReqUid(req);
     const auto fn = gOriginalDoReaddirCommon.get();
     if (fn == nullptr) {
+        LogMissingReaddirOriginal("DO_READDIR_COMMON", req, uid, ino);
         return;
     }
-    const ScopedReaddirContext scopedReaddir(req, uid, ino);
+    const ScopedReaddirContext scopedReaddir(req, uid, ino, plus ? "READDIRPLUS" : "READDIR", off);
     DebugLogPrint(3, "FUSE", "do_readdir_common uid=%u ino=%s size=%zu off=%lld plus=%d",
                   static_cast<unsigned>(uid), InodePath(ino).c_str(), size,
                   static_cast<long long>(off), plus ? 1 : 0);
@@ -353,9 +384,10 @@ extern "C" void WrappedPfReaddirplus(fuse_req_t req, uint64_t ino, size_t size, 
     const uint32_t uid = RuntimeState::ReqUid(req);
     const auto fn = gOriginalPfReaddirplus.get();
     if (fn == nullptr) {
+        LogMissingReaddirOriginal("READDIRPLUS", req, uid, ino);
         return;
     }
-    const ScopedReaddirContext scopedReaddir(req, uid, ino);
+    const ScopedReaddirContext scopedReaddir(req, uid, ino, "READDIRPLUS", off);
     DebugLogPrint(3, "FUSE", "pf_readdirplus uid=%u ino=%s size=%zu off=%lld",
                   static_cast<unsigned>(uid), InodePath(ino).c_str(), size,
                   static_cast<long long>(off));
@@ -390,9 +422,14 @@ extern "C" void WrappedPfReaddirplus(fuse_req_t req, uint64_t ino, size_t size, 
         }
         gReaddirplusContinuation = previousFrame;
         if (!finished) {
+            const uint64_t reqUnique = req->unique;
             FH_LOG(ANDROID_LOG_ERROR, "FUSE", "readdirplus continuation limit req=%lu ino=%s",
-                   static_cast<unsigned long>(req->unique), InodePath(ino).c_str());
-            ReplyErrorBridge::Reply(req, EOVERFLOW, "readdirplus pagination");
+                   static_cast<unsigned long>(reqUnique), InodePath(ino).c_str());
+            const auto ret = ReplyErrorBridge::Reply(req, EOVERFLOW, "readdirplus pagination");
+            if (ret.has_value()) {
+                if (auto* diagnostics = ActiveReaddirDiagnostics(reqUnique))
+                    diagnostics->RecordReply(0, *ret, EOVERFLOW, true, 0);
+            }
         }
     } else {
         fn(req, ino, size, off, fi);
