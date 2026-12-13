@@ -17,6 +17,7 @@
 package io.github.xiaotong6666.fusehide.ui.app
 
 import android.annotation.SuppressLint
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -27,6 +28,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.system.Os
 import android.system.StructUtsname
 import androidx.activity.ComponentActivity
@@ -59,6 +61,7 @@ import io.github.xiaotong6666.fusehide.config.formatNow
 import io.github.xiaotong6666.fusehide.config.hasDraftVsAppliedDifferences
 import io.github.xiaotong6666.fusehide.debug.PathDebugActions
 import io.github.xiaotong6666.fusehide.debug.PathDebugText
+import io.github.xiaotong6666.fusehide.runtime.MediaProviderRuntime
 import io.github.xiaotong6666.fusehide.status.HookStatusProbe
 import io.github.xiaotong6666.fusehide.status.RuntimeCapabilities
 import io.github.xiaotong6666.fusehide.status.StatusBroadcastReceiver
@@ -84,7 +87,10 @@ import io.github.xiaotong6666.uihelper.navigation3.LocalNavigator
 import io.github.xiaotong6666.uihelper.navigation3.logicalBackSwipeDirection
 import io.github.xiaotong6666.uihelper.navigation3.rememberNavigator
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
@@ -101,6 +107,11 @@ class MainActivity :
         private const val EXTRA_DEBUG_PATH2 = "debug_path2"
         private const val EXTRA_DEBUG_ACTIONS = "debug_actions"
         private const val APPLIED_CONFIG_QUERY_TIMEOUT_MS = 2000L
+        private val ACTION_RESTART_ACK = BuildConfig.APPLICATION_ID + ".RESTART_ACK"
+        private val EXTRA_RESTART_TOKEN = BuildConfig.APPLICATION_ID + ".extra.RESTART_TOKEN"
+        private const val RESTART_POLL_INTERVAL_MS = 250L
+        private const val RESTART_MAX_ATTEMPTS = 40
+        private const val RESTART_ACK_TIMEOUT_MS = 2000L
 
         @SuppressLint("PrivateApi")
         fun getBooleanSystemProperty(name: String): Boolean = try {
@@ -134,6 +145,11 @@ class MainActivity :
     private lateinit var statusReceiver: StatusBroadcastReceiver
     private lateinit var configStatusReceiver: BroadcastReceiver
     private lateinit var appliedConfigReceiver: BroadcastReceiver
+    private lateinit var restartAckReceiver: BroadcastReceiver
+    private var restartJob: Job? = null
+    private var pendingRestartToken: String? = null
+    private var pendingRestartPackage: String? = null
+    private var pendingRestartOldPid: Int = -1
     private val hookStatusProbe by lazy {
         HookStatusProbe(
             context = this,
@@ -239,6 +255,28 @@ class MainActivity :
         val appliedConfigFilter = IntentFilter(HideConfigStore.ACTION_SET_APPLIED_HIDE_CONFIG)
         ContextCompat.registerReceiver(this, appliedConfigReceiver, appliedConfigFilter, ContextCompat.RECEIVER_EXPORTED)
 
+        restartAckReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context?, intent: Intent?) {
+                val token = intent?.getStringExtra(EXTRA_RESTART_TOKEN) ?: return
+                if (token != pendingRestartToken) {
+                    LOGGER.d("ignore stale restart acknowledgement token=$token")
+                    return
+                }
+                val packageName = pendingRestartPackage ?: return
+                val oldPid = pendingRestartOldPid
+                restartJob?.cancel()
+                restartJob = lifecycleScope.launch {
+                    awaitMediaProviderRestart(token, packageName, oldPid)
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            this,
+            restartAckReceiver,
+            IntentFilter(ACTION_RESTART_ACK),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+
         setContent {
             val navigator = rememberNavigator<Route>(Route.Main)
             val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
@@ -331,6 +369,7 @@ class MainActivity :
                                     refreshAppliedConfig()
                                     navigator.push(Route.AppliedConfig)
                                 },
+                                onRestartMediaProvider = ::restartMediaProvider,
                             )
                         }
                         val configCallbacks = remember { configCallbacks() }
@@ -589,6 +628,94 @@ class MainActivity :
         hookStatusProbe.start(requestToken)
     }
 
+    private fun restartMediaProvider() {
+        if (pendingRestartToken != null) {
+            LOGGER.d("MediaProvider restart already in progress")
+            return
+        }
+
+        val state = mainViewModel.uiState.value
+        val packageName = state.hookedPackage
+        val oldPid = state.hookedPid
+        if (packageName == null || oldPid <= 0) {
+            LOGGER.w("restart requested without an active MediaProvider target")
+            return
+        }
+
+        val token = UUID.randomUUID().toString()
+        pendingRestartToken = token
+        pendingRestartPackage = packageName
+        pendingRestartOldPid = oldPid
+
+        val acknowledgement = PendingIntent.getBroadcast(
+            this,
+            token.hashCode(),
+            Intent(ACTION_RESTART_ACK)
+                .setPackage(BuildConfig.APPLICATION_ID)
+                .putExtra(EXTRA_RESTART_TOKEN, token),
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        if (!MediaProviderRuntime.requestRestart(this, packageName, acknowledgement)) {
+            clearPendingRestart(token)
+            LOGGER.w("failed to send MediaProvider restart request")
+            return
+        }
+
+        restartJob?.cancel()
+        restartJob = lifecycleScope.launch {
+            delay(RESTART_ACK_TIMEOUT_MS)
+            if (pendingRestartToken == token) {
+                LOGGER.w("MediaProvider restart acknowledgement timed out")
+                clearPendingRestart(token)
+                if (!statusCheckInFlight) {
+                    startStatusCheck()
+                }
+            }
+        }
+    }
+
+    private suspend fun awaitMediaProviderRestart(token: String, packageName: String, oldPid: Int) {
+        repeat(RESTART_MAX_ATTEMPTS) {
+            if (token != pendingRestartToken) {
+                return
+            }
+
+            withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.acquireUnstableContentProviderClient(MediaStore.AUTHORITY)
+                        ?.close()
+                } catch (t: Throwable) {
+                    LOGGER.d("MediaProvider not ready after restart: ${t.javaClass.simpleName}")
+                }
+            }
+
+            if (!statusCheckInFlight) {
+                startStatusCheck()
+            }
+            delay(RESTART_POLL_INTERVAL_MS)
+
+            val state = mainViewModel.uiState.value
+            if (state.hookedPackage == packageName && state.hookedPid > 0 && state.hookedPid != oldPid) {
+                LOGGER.i("MediaProvider restarted: $oldPid -> ${state.hookedPid}")
+                clearPendingRestart(token)
+                return
+            }
+        }
+
+        LOGGER.w("MediaProvider restart did not produce a new PID from $oldPid")
+        clearPendingRestart(token)
+        if (!statusCheckInFlight) {
+            startStatusCheck()
+        }
+    }
+
+    private fun clearPendingRestart(token: String) {
+        if (pendingRestartToken != token) return
+        pendingRestartToken = null
+        pendingRestartPackage = null
+        pendingRestartOldPid = -1
+    }
+
     private fun runPathCheck(mode: Int) {
         val state = mainViewModel.uiState.value
         appendOutput(PathDebugActions.runPathCheck(mode, state.pathText, state.pathText2))
@@ -762,6 +889,8 @@ class MainActivity :
         unregisterReceiver(statusReceiver)
         unregisterReceiver(configStatusReceiver)
         unregisterReceiver(appliedConfigReceiver)
+        unregisterReceiver(restartAckReceiver)
+        restartJob?.cancel()
         statusTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
         appliedConfigTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
     }

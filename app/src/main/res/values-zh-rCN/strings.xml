@@ -126,6 +126,7 @@
     <string name="home_not_working">未工作</string>
     <string name="home_working_version">版本：%1$s</string>
     <string name="home_media_provider">MediaProvider</string>
+    <string name="home_restart_media_provider">重启 MediaProvider</string>
     <string name="home_process_checking">正在检查中...</string>
     <string name="home_process_not_found">未检测到正在工作的 MediaProvider 进程</string>
     <string name="home_config_sync">配置同步</string>

@@ -101,6 +101,7 @@ constexpr NativeMethodEntry kNativeMethods[] = {
      "applyHideConfig"},
     {"setDebugLoggingEnabled", "(Z)V", "setDebugLoggingEnabled"},
     {"notifyPackageSetChanged", "(Ljava/lang/String;)V", "notifyPackageSetChanged"},
+    {"terminateCurrentProcess", "()V", "terminateCurrentProcess"},
     {"hasCompleteFuseCallbackCoverage", "()Z", "hasCompleteFuseCallbackCoverage"},
     {"waitForHideInvalidations", "(J)Z", "waitForHideInvalidations"},
     {"getRuntimeCapabilities", "()I", "getRuntimeCapabilities"},

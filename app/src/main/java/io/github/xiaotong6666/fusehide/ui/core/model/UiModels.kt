@@ -107,6 +107,7 @@ enum class MainDestination {
 data class HomeCallbacks(
     val onStatusClick: () -> Unit,
     val onConfigSyncClick: () -> Unit,
+    val onRestartMediaProvider: () -> Unit,
 )
 
 @Immutable

@@ -20,6 +20,7 @@ package io.github.xiaotong6666.fusehide.ui.app
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
@@ -75,13 +76,29 @@ fun MainPage(
     val probeTitle = stringResource(R.string.nav_probe)
     val settingsTitle = stringResource(R.string.nav_settings)
     val globalConfigTitle = stringResource(R.string.global_hide_config_title)
-    val pageItems = remember(homeTitle, appTitle, configTitle, probeTitle, settingsTitle, globalConfigTitle, onOpenGlobalConfig) {
+    val restartMediaProviderTitle = stringResource(R.string.home_restart_media_provider)
+    val pageItems = remember(
+        homeTitle,
+        appTitle,
+        configTitle,
+        probeTitle,
+        settingsTitle,
+        globalConfigTitle,
+        restartMediaProviderTitle,
+        onOpenGlobalConfig,
+        homeCallbacks,
+    ) {
         listOf(
             NavigationShellItem(
                 title = homeTitle,
                 topBarTitle = appTitle,
                 icon = Icons.Outlined.Home,
                 selectedIcon = Icons.Filled.Home,
+                action = NavigationShellAction(
+                    icon = Icons.Filled.Refresh,
+                    contentDescription = restartMediaProviderTitle,
+                    onClick = homeCallbacks.onRestartMediaProvider,
+                ),
             ),
             NavigationShellItem(
                 title = configTitle,
@@ -200,6 +217,7 @@ private fun PreviewMainPage() {
             homeCallbacks = HomeCallbacks(
                 onStatusClick = {},
                 onConfigSyncClick = {},
+                onRestartMediaProvider = {},
             ),
             configCallbacks = ConfigCallbacks(
                 onStatusClick = {},

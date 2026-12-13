@@ -126,6 +126,7 @@
     <string name="home_not_working">لا يعمل</string>
     <string name="home_working_version">الإصدار: %1$s</string>
     <string name="home_media_provider">MediaProvider</string>
+    <string name="home_restart_media_provider">إعادة تشغيل MediaProvider</string>
     <string name="home_process_checking">جارٍ التحقق...</string>
     <string name="home_process_not_found">لم يتم اكتشاف عملية MediaProvider نشطة</string>
     <string name="home_config_sync">مزامنة الإعدادات</string>

@@ -126,6 +126,7 @@
     <string name="home_not_working">未動作</string>
     <string name="home_working_version">バージョン：%1$s</string>
     <string name="home_media_provider">MediaProvider</string>
+    <string name="home_restart_media_provider">MediaProvider を再起動</string>
     <string name="home_process_checking">確認中...</string>
     <string name="home_process_not_found">稼働中の MediaProvider プロセスが検出されませんでした</string>
     <string name="home_config_sync">設定同期</string>

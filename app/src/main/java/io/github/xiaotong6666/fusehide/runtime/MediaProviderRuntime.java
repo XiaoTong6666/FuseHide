@@ -16,10 +16,12 @@
 
 package io.github.xiaotong6666.fusehide.runtime;
 
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import io.github.xiaotong6666.fusehide.config.DebugLogSettings;
@@ -35,6 +37,8 @@ public final class MediaProviderRuntime {
 
     private static final String APP_PACKAGE = io.github.xiaotong6666.fusehide.BuildConfig.APPLICATION_ID;
     private static final String ACTION_GET_STATUS = APP_PACKAGE + ".GET_STATUS";
+    private static final String ACTION_RESTART_MEDIA_PROVIDER = APP_PACKAGE + ".RESTART_MEDIA_PROVIDER";
+    private static final String PERMISSION_CONTROL_MEDIA_PROVIDER = APP_PACKAGE + ".permission.CONTROL_MEDIA_PROVIDER";
     // Main-looper owned; native arbitration still guards different class loaders.
     private static MediaProviderRuntime instance;
     private static final int MAX_START_ATTEMPTS = 3;
@@ -74,6 +78,40 @@ public final class MediaProviderRuntime {
         });
     }
 
+    public static boolean requestRestart(Context context, String packageName, PendingIntent acknowledgement) {
+        if (context == null || acknowledgement == null) {
+            return false;
+        }
+
+        if (HideConfigStore.PACKAGE_MEDIA.equals(packageName)
+                || HideConfigStore.PACKAGE_MEDIA_GOOGLE.equals(packageName)) {
+            context.sendBroadcast(new Intent(ACTION_RESTART_MEDIA_PROVIDER)
+                    .setPackage(packageName)
+                    .putExtra("restart_ack", acknowledgement));
+            return true;
+        }
+
+        // Hook status is asynchronous. The manager may be opened and the action
+        // pressed before the current MediaProvider package has replied. Target
+        // both known module package names instead of making the action depend on
+        // that transient UI state; only the injected process has this receiver.
+        context.sendBroadcast(new Intent(ACTION_RESTART_MEDIA_PROVIDER)
+                .setPackage(HideConfigStore.PACKAGE_MEDIA)
+                .putExtra("restart_ack", acknowledgement));
+        context.sendBroadcast(new Intent(ACTION_RESTART_MEDIA_PROVIDER)
+                .setPackage(HideConfigStore.PACKAGE_MEDIA_GOOGLE)
+                .putExtra("restart_ack", acknowledgement));
+        return true;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static PendingIntent restartAcknowledgement(Intent intent) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            return intent.getParcelableExtra("restart_ack", PendingIntent.class);
+        }
+        return intent.getParcelableExtra("restart_ack");
+    }
+
     private void registerStatusReceiver() {
         startAttempts++;
         final Context app = appContext;
@@ -92,7 +130,7 @@ public final class MediaProviderRuntime {
                 }
             };
             IntentFilter configFilter = new IntentFilter(HideConfigStore.ACTION_RELOAD_HIDE_CONFIG);
-            receivers.register(configReceiver, configFilter, true);
+            receivers.registerExported(configReceiver, configFilter);
 
             BroadcastReceiver queryReceiver = new BroadcastReceiver() {
                 @Override
@@ -113,7 +151,7 @@ public final class MediaProviderRuntime {
                 }
             };
             IntentFilter queryFilter = new IntentFilter(HideConfigStore.ACTION_GET_APPLIED_HIDE_CONFIG);
-            receivers.register(queryReceiver, queryFilter, true);
+            receivers.registerExported(queryReceiver, queryFilter);
 
             BroadcastReceiver systemStateReceiver = new BroadcastReceiver() {
                 @Override
@@ -127,7 +165,7 @@ public final class MediaProviderRuntime {
             systemFilter.addAction(Intent.ACTION_LOCKED_BOOT_COMPLETED);
             systemFilter.addAction(Intent.ACTION_BOOT_COMPLETED);
             systemFilter.addAction(Intent.ACTION_USER_UNLOCKED);
-            receivers.register(systemStateReceiver, systemFilter, false);
+            receivers.registerProtectedSystem(systemStateReceiver, systemFilter);
 
             // The native uid-rule caches depend on PackageManager's package set, not only on the
             // serialized hide config pushed through the provider.
@@ -159,7 +197,34 @@ public final class MediaProviderRuntime {
             packageFilter.addAction(Intent.ACTION_PACKAGE_ADDED);
             packageFilter.addAction(Intent.ACTION_PACKAGE_REMOVED);
             packageFilter.addDataScheme("package");
-            receivers.register(packageStateReceiver, packageFilter, false);
+            receivers.registerProtectedSystem(packageStateReceiver, packageFilter);
+
+            BroadcastReceiver processControlReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (intent == null || !ACTION_RESTART_MEDIA_PROVIDER.equals(intent.getAction())) {
+                        return;
+                    }
+                    PendingIntent acknowledgement = restartAcknowledgement(intent);
+                    if (acknowledgement == null || !APP_PACKAGE.equals(acknowledgement.getCreatorPackage())) {
+                        LOGGER.w("ignore restart request without manager acknowledgement");
+                        return;
+                    }
+                    try {
+                        acknowledgement.send();
+                    } catch (PendingIntent.CanceledException e) {
+                        LOGGER.e("restart acknowledgement cancelled", e);
+                        return;
+                    }
+                    LOGGER.i("restart requested by manager");
+                    HideConfigNativeBridge.terminateCurrentProcess();
+                }
+            };
+            receivers.registerExported(
+                    processControlReceiver,
+                    new IntentFilter(ACTION_RESTART_MEDIA_PROVIDER),
+                    PERMISSION_CONTROL_MEDIA_PROVIDER);
+
             // Register status last, so partially registered runtimes never advertise readiness.
             StatusBroadcastReceiver receiver = new StatusBroadcastReceiver(
                     app instanceof android.content.ContextWrapper
@@ -168,7 +233,7 @@ public final class MediaProviderRuntime {
                     0,
                     backend);
             IntentFilter filter = new IntentFilter(ACTION_GET_STATUS);
-            receivers.register(receiver, filter, true);
+            receivers.registerExported(receiver, filter);
 
         } catch (Throwable th) {
             LOGGER.e("register", th);

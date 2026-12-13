@@ -10,6 +10,11 @@
         android:protectionLevel="signature" />
     <uses-permission android:name="io.github.xiaotong6666.fusehide.permission.REFRESH_DEBUG_LOGGING" />
 
+    <permission
+        android:name="io.github.xiaotong6666.fusehide.permission.CONTROL_MEDIA_PROVIDER"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="io.github.xiaotong6666.fusehide.permission.CONTROL_MEDIA_PROVIDER" />
+
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="PackageVisibilityPolicy,QueryAllPackagesPermission" />

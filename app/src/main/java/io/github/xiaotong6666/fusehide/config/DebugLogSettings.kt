@@ -21,6 +21,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.core.content.ContextCompat
 import io.github.xiaotong6666.fusehide.BuildConfig
@@ -121,23 +122,36 @@ object DebugLogSettings {
             // An exported receiver without a sender permission lets arbitrary apps
             // create unbounded binder queries/threads in MediaProvider. Check a
             // signature permission on the app-originated refresh broadcast.
-            ContextCompat.registerReceiver(
-                app,
-                receiver,
-                IntentFilter(ACTION_REFRESH_DEBUG_LOGGING),
-                PERMISSION_REFRESH,
-                null,
-                ContextCompat.RECEIVER_EXPORTED,
-            )
+            if (Build.VERSION.SDK_INT >= 33) {
+                app.registerReceiver(
+                    receiver,
+                    IntentFilter(ACTION_REFRESH_DEBUG_LOGGING),
+                    PERMISSION_REFRESH,
+                    null,
+                    Context.RECEIVER_EXPORTED,
+                )
+            } else {
+                ContextCompat.registerReceiver(
+                    app,
+                    receiver,
+                    IntentFilter(ACTION_REFRESH_DEBUG_LOGGING),
+                    PERMISSION_REFRESH,
+                    null,
+                    ContextCompat.RECEIVER_EXPORTED,
+                )
+            }
             registered = true
             // Keep the system lifecycle broadcast separate: it does not carry
             // FuseHide's signature permission and is not exported to apps.
-            ContextCompat.registerReceiver(
-                app,
-                receiver,
-                IntentFilter(Intent.ACTION_USER_UNLOCKED),
-                ContextCompat.RECEIVER_NOT_EXPORTED,
-            )
+            if (Build.VERSION.SDK_INT >= 33) {
+                app.registerReceiver(
+                    receiver,
+                    IntentFilter(Intent.ACTION_USER_UNLOCKED),
+                    Context.RECEIVER_NOT_EXPORTED,
+                )
+            } else {
+                app.registerReceiver(receiver, IntentFilter(Intent.ACTION_USER_UNLOCKED))
+            }
         } catch (t: Throwable) {
             // Both filters belong to the same receiver. If the second registration
             // fails, remove the first before allowing another registration attempt.

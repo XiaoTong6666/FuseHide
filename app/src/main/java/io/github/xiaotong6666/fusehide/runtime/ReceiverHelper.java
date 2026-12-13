@@ -18,9 +18,9 @@ package io.github.xiaotong6666.fusehide.runtime;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Build;
-import androidx.core.content.ContextCompat;
 import io.github.xiaotong6666.fusehide.util.Logger;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,19 +36,47 @@ final class ReceiverHelper {
         this.context = context;
     }
 
-    void register(BroadcastReceiver receiver, IntentFilter filter, boolean exported) {
-        // Track the attempt before entering Android: registration may throw after
-        // the local receiver dispatcher has already been allocated.
+    void registerExported(BroadcastReceiver receiver, IntentFilter filter) {
         registered.add(receiver);
         if (Build.VERSION.SDK_INT >= 33) {
-            context.registerReceiver(
-                    receiver, filter, exported ? Context.RECEIVER_EXPORTED : Context.RECEIVER_NOT_EXPORTED);
+            context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
         } else {
-            ContextCompat.registerReceiver(
-                    context,
-                    receiver,
-                    filter,
-                    exported ? ContextCompat.RECEIVER_EXPORTED : ContextCompat.RECEIVER_NOT_EXPORTED);
+            context.registerReceiver(receiver, filter);
+        }
+    }
+
+    void registerProtectedSystem(BroadcastReceiver receiver, IntentFilter filter) {
+        ensureProtectedSystemFilter(filter);
+        registered.add(receiver);
+        if (Build.VERSION.SDK_INT >= 33) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            // Android 12 has no dynamic RECEIVER_NOT_EXPORTED flag. Restrict this
+            // path to framework protected broadcasts that third-party apps cannot
+            // send instead of silently exposing an arbitrary custom action.
+            context.registerReceiver(receiver, filter);
+        }
+    }
+
+    void registerExported(BroadcastReceiver receiver, IntentFilter filter, String broadcastPermission) {
+        registered.add(receiver);
+        if (Build.VERSION.SDK_INT >= 33) {
+            context.registerReceiver(receiver, filter, broadcastPermission, null, Context.RECEIVER_EXPORTED);
+        } else {
+            context.registerReceiver(receiver, filter, broadcastPermission, null);
+        }
+    }
+
+    private static void ensureProtectedSystemFilter(IntentFilter filter) {
+        for (java.util.Iterator<String> actions = filter.actionsIterator(); actions.hasNext(); ) {
+            String action = actions.next();
+            if (!Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(action)
+                    && !Intent.ACTION_BOOT_COMPLETED.equals(action)
+                    && !Intent.ACTION_USER_UNLOCKED.equals(action)
+                    && !Intent.ACTION_PACKAGE_ADDED.equals(action)
+                    && !Intent.ACTION_PACKAGE_REMOVED.equals(action)) {
+                throw new IllegalArgumentException("non-protected action in system-only receiver: " + action);
+            }
         }
     }
 

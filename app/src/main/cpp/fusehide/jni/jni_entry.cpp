@@ -16,6 +16,7 @@
 #include "fusehide/runtime/native_runtime.hpp"
 
 #include <chrono>
+#include <unistd.h>
 
 std::vector<std::string> JStringArrayToVector(JNIEnv* env, jobjectArray values) {
     std::vector<std::string> out;
@@ -337,6 +338,13 @@ Java_io_github_xiaotong6666_fusehide_config_HideConfigNativeBridge_notifyPackage
         nativeReason = "package_set_changed";
     }
     fusehide::NotifyUidRulePackageSetChanged(nativeReason);
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_xiaotong6666_fusehide_config_HideConfigNativeBridge_terminateCurrentProcess(JNIEnv*,
+                                                                                           jclass) {
+    FH_LOG(ANDROID_LOG_INFO, "JNI", "terminating MediaProvider on manager request");
+    _exit(0);
 }
 
 JNIEXPORT jint JNICALL Java_io_github_xiaotong6666_fusehide_debug_Utils_rmdir(JNIEnv* env,

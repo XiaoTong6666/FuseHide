@@ -126,6 +126,7 @@
     <string name="home_not_working">작동하지 않음</string>
     <string name="home_working_version">버전: %1$s</string>
     <string name="home_media_provider">MediaProvider</string>
+    <string name="home_restart_media_provider">MediaProvider 다시 시작</string>
     <string name="home_process_checking">확인 중...</string>
     <string name="home_process_not_found">활성 MediaProvider 프로세스를 찾지 못했습니다</string>
     <string name="home_config_sync">설정 동기화</string>

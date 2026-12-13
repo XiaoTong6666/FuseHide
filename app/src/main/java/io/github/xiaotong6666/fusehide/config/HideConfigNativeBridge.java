@@ -76,6 +76,9 @@ public final class HideConfigNativeBridge {
     // serialized config is unchanged.
     public static native void notifyPackageSetChanged(String reason);
 
+    // Called only from the injected MediaProvider runtime after a signature-protected request.
+    public static native void terminateCurrentProcess();
+
     // Evidence snapshot; see RuntimeCapabilities for the wire bit definitions.
     public static native int getRuntimeCapabilities();
 
