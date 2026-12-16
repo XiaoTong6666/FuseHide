@@ -61,7 +61,7 @@ fun AppConfigInfoCard(
 ) {
     when (LocalUiMode.current) {
         UiMode.Miuix -> AppConfigInfoCardMiuix(label, packageName, versionName, versionCode, uid, modifier, appIcon)
-        UiMode.Material -> AppConfigInfoCardMaterial(label, packageName, versionName, versionCode, uid, modifier, appIcon)
+        UiMode.Material, UiMode.Glasmio, UiMode.Fluent -> AppConfigInfoCardMaterial(label, packageName, versionName, versionCode, uid, modifier, appIcon)
     }
 }
 
@@ -75,6 +75,6 @@ fun AppConfigToggleCard(
 ) {
     when (LocalUiMode.current) {
         UiMode.Miuix -> AppConfigToggleCardMiuix(checked, title, description, modifier, onToggle)
-        UiMode.Material -> AppConfigToggleCardMaterial(checked, title, description, modifier, onToggle)
+        UiMode.Material, UiMode.Glasmio, UiMode.Fluent -> AppConfigToggleCardMaterial(checked, title, description, modifier, onToggle)
     }
 }
