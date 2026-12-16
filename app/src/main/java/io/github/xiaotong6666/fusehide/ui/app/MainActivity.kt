@@ -80,8 +80,9 @@ import io.github.xiaotong6666.fusehide.ui.feature.config.global.GlobalConfigPage
 import io.github.xiaotong6666.fusehide.ui.navigation3.Route
 import io.github.xiaotong6666.fusehide.ui.theme.FuseHideTheme
 import io.github.xiaotong6666.fusehide.util.Logger
-import io.github.xiaotong6666.uihelper.miuix.effect.LocalMiuixBlurEnabled
+import io.github.xiaotong6666.uihelper.mode.LocalMiuixConfig
 import io.github.xiaotong6666.uihelper.mode.LocalUiMode
+import io.github.xiaotong6666.uihelper.mode.MiuixConfig
 import io.github.xiaotong6666.uihelper.mode.UiMode
 import io.github.xiaotong6666.uihelper.navigation3.LocalNavigator
 import io.github.xiaotong6666.uihelper.navigation3.logicalBackSwipeDirection
@@ -298,7 +299,10 @@ class MainActivity :
             CompositionLocalProvider(LocalUiMode provides uiState.uiMode) {
                 CompositionLocalProvider(
                     LocalNavigator provides navigator,
-                    LocalMiuixBlurEnabled provides uiState.enableMiuixBlur,
+                    LocalMiuixConfig provides MiuixConfig(
+                        blurEnabled = uiState.enableMiuixBlur,
+                        floatingBottomBar = uiState.enableMiuixFloatingBottomBar,
+                    ),
                 ) {
                     FuseHideTheme {
                         val appListViewModel: AppListViewModel = viewModel()
@@ -482,7 +486,7 @@ class MainActivity :
                         }
 
                         when (uiState.uiMode) {
-                            UiMode.Material -> Surface(
+                            UiMode.Material, UiMode.Glasmio -> Surface(
                                 modifier = Modifier.fillMaxSize(),
                                 color = MaterialTheme.colorScheme.surfaceContainer,
                             ) {

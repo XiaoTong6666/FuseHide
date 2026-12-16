@@ -1,27 +1,32 @@
 [versions]
-agp = "9.5.1"
+agp = "9.5.3"
 api = "102.0.0"
 coreKtx = "1.19.1"
 junit = "4.13.2"
 junitVersion = "1.3.0"
 espressoCore = "3.7.0"
-lifecycleRuntimeKtx = "2.11.0"
+lifecycleRuntimeKtx = "2.11.1"
 activityCompose = "1.13.0"
-kotlin = "2.4.21"
-composeBom = "2026.09.00"
-material3 = "1.5.0-rc01"
+kotlin = "2.5.0"
+composeBom = "2026.12.00"
+material3 = "1.6.0-alpha02"
 materialKolor = "5.0.1"
-spotless = "8.11.0"
+spotless = "8.12.0"
 miuix = "0.9.4"
 baselineprofile = "1.5.0"
 profileinstaller = "1.4.1"
 benchmarkMacroJunit4 = "1.5.0"
 uiautomator = "2.4.1"
 navigationevent = "1.2.0"
-commonmark = "0.32.0"
+commonmark = "0.33.0"
+glasmio = "0.1.6"
 appiconloader = "1.5.0"
 
 [libraries]
+glasmio-core = { module = "io.github.neoruaa.glasmio:glasmio-core", version.ref = "glasmio" }
+glasmio-preference = { module = "io.github.neoruaa.glasmio:glasmio-preference", version.ref = "glasmio" }
+glasmio-scaffold = { module = "io.github.neoruaa.glasmio:glasmio-scaffold", version.ref = "glasmio" }
+glasmio-ui = { module = "io.github.neoruaa.glasmio:glasmio-ui", version.ref = "glasmio" }
 androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
 androidx-compose-material-icons-extended = { module = "androidx.compose.material:material-icons-extended" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }

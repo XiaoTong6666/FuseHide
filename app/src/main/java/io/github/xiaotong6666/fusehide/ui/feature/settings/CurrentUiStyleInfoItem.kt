@@ -79,7 +79,7 @@ internal fun CurrentUiStyleInfoItem(title: String, value: String) {
             }
         }
 
-        UiMode.Material -> {
+        UiMode.Material, UiMode.Glasmio -> {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 15.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

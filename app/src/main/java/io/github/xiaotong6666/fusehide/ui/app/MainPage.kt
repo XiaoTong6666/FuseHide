@@ -132,8 +132,6 @@ fun MainPage(
         items = pageItems,
         selectedIndex = selectedTab,
         onSelectedIndexChange = onTabSelected,
-        enableMiuixBlur = settingsState.enableMiuixBlur,
-        enableMiuixFloatingBottomBar = settingsState.enableMiuixFloatingBottomBar,
     ) { page, contentPadding, isCurrentPage, pageModifier ->
         when (page) {
             0 -> HomePage(

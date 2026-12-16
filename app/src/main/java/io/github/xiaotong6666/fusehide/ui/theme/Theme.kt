@@ -26,6 +26,6 @@ import io.github.xiaotong6666.uihelper.mode.UiMode
 fun FuseHideTheme(content: @Composable () -> Unit) {
     when (LocalUiMode.current) {
         UiMode.Miuix -> MiuixFuseHideTheme(content)
-        UiMode.Material -> MaterialFuseHideTheme(content)
+        UiMode.Material, UiMode.Glasmio -> MaterialFuseHideTheme(content)
     }
 }

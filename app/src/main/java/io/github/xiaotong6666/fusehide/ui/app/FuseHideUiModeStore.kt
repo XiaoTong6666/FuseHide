@@ -29,6 +29,7 @@ object FuseHideUiModeStore {
     fun fromPrefs(context: Context): UiMode {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return UiMode.fromValue(prefs.getString(KEY_UI_MODE, UiMode.Miuix.value) ?: UiMode.Miuix.value)
+            .takeUnless { it == UiMode.Glasmio } ?: UiMode.Miuix
     }
 
     fun saveToPrefs(context: Context, mode: UiMode) {

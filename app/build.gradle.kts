@@ -20,6 +20,7 @@ import io.github.xiaotong6666.fusehide.gradle.ModuleInstallerMode
 
 plugins {
     alias(libs.plugins.android.application)
+    id("io.github.xiaotong6666.uihelper.glasmio-assets")
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.androidx.baselineprofile)
@@ -39,6 +40,7 @@ val fuseHideVersionName = "1.$gitCommitCount"
 android {
     namespace = "io.github.xiaotong6666.fusehide"
     compileSdk = 37
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "io.github.xiaotong6666.fusehide"
@@ -124,6 +126,12 @@ android {
             excludes += "**/libdobby.so"
             useLegacyPackaging = false
         }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.packaging.dex.useLegacyPackaging.set(true)
     }
 }
 

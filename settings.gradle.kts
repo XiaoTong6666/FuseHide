@@ -20,6 +20,7 @@ if (!DirectoryScanner.getDefaultExcludes().contains("**/.gitattributes")) {
 }
 
 pluginManagement {
+    includeBuild("uihelper/gradle/sfcompose-plugin")
     repositories {
         google {
             content {
