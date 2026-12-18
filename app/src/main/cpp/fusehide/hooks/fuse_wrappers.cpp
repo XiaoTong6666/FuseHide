@@ -282,7 +282,9 @@ extern "C" void WrappedPfLookupPostfilter(fuse_req_t req, uint64_t parent, uint3
     DebugLogPrint(3, "FUSE", "pf_lookup_postfilter req=%p uid=%u parent=%s name=%s err_in=%u", req,
                   static_cast<unsigned>(uid), InodePath(parent).c_str(),
                   name ? DebugPreview(name).c_str() : "null", error_in);
-    if (IsHiddenLookupTarget(uid, parent, error_in, name)) {
+    const bool hidden = IsHiddenLookupTarget(uid, parent, error_in, name);
+    LogPfLookupPostfilterDiag(req, uid, parent, error_in, name, hidden);
+    if (hidden) {
         DebugLogPrint(4, "FUSE", "pf_lookup_postfilter hide uid=%u parent=%s name=%s",
                       static_cast<unsigned>(uid), InodePath(parent).c_str(), name);
         RuntimeState::ScheduleHiddenEntryInvalidation();

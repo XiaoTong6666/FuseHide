@@ -1569,6 +1569,102 @@ bool IsHiddenLookupTarget(uint32_t uid, uint64_t parent, uint32_t error_in, cons
     return kind == HiddenNamedTargetKind::Root || kind == HiddenNamedTargetKind::Descendant;
 }
 
+void LogPfLookupPostfilterDiag(fuse_req_t req, uint32_t uid, uint64_t parent, uint32_t error_in,
+                               const char* name, bool hidden) {
+    if (!DebugLoggingEnabled()) {
+        return;
+    }
+    const SessionToken token = CurrentSessionToken();
+    const bool testUid = IsTestHiddenUid(uid);
+    const uint64_t rootParent = CurrentRootParentInode();
+    const auto trackedParentPath = LookupTrackedPathForInode(parent);
+    const bool trackedSubtree = testUid && parent != 0 && IsTrackedHiddenSubtreeInode(uid, parent);
+
+    std::string otherSessionInfo = "(none)";
+    if (!trackedParentPath.has_value() && parent != 0) {
+        std::vector<std::pair<void*, std::shared_ptr<SessionTracking>>> snapshots;
+        {
+            auto& queue = Invalidations();
+            std::lock_guard<std::mutex> lock(queue.mutex);
+            snapshots.reserve(queue.sessions.size());
+            for (const auto& [se, entry] : queue.sessions) {
+                if (!entry.retiring && se != token.se && entry.tracking) {
+                    snapshots.emplace_back(se, entry.tracking);
+                }
+            }
+        }
+        for (const auto& [se, tracking] : snapshots) {
+            std::lock_guard<std::mutex> lock(tracking->mutex);
+            if (parent == tracking->rootIno && !tracking->rootPath.empty()) {
+                char buf[96];
+                std::snprintf(buf, sizeof(buf), "se=%p:", se);
+                otherSessionInfo = std::string(buf) + tracking->rootPath;
+                break;
+            }
+            if (const auto it = tracking->inodeToPath.find(parent);
+                it != tracking->inodeToPath.end()) {
+                char buf[96];
+                std::snprintf(buf, sizeof(buf), "se=%p:", se);
+                otherSessionInfo = std::string(buf) + it->second;
+                break;
+            }
+        }
+    }
+
+    const char* classification = "None";
+    const char* reason = "unknown";
+    std::string childPathPreview = "(none)";
+
+    if (name == nullptr) {
+        reason = "name_null";
+    } else if (!testUid) {
+        reason = "uid_not_hidden";
+    } else if (IsHiddenLookupCacheTarget(uid, parent, name)) {
+        classification = "Root";
+        reason = "matched_root_cache";
+    } else if (parent != 0 && parent != rootParent && trackedSubtree) {
+        classification = "Descendant";
+        reason = "matched_tracked_subtree_inode";
+    } else if (rootParent != 0 && parent == rootParent &&
+               HiddenPathPolicy::IsHiddenRootEntryName(uid, name)) {
+        classification = "Root";
+        reason = "matched_root_entry";
+    } else if (parent == 0) {
+        reason = "parent_ino_zero";
+    } else if (!token) {
+        reason = "session_missing";
+    } else if (!trackedParentPath.has_value()) {
+        reason = otherSessionInfo == "(none)" ? "parent_path_missing|tracked_inode_missing"
+                                              : "parent_path_missing_other_session";
+    } else {
+        const std::string childPath = HiddenPathPolicy::JoinPathComponent(*trackedParentPath, name);
+        childPathPreview = DebugPreview(childPath);
+        if (HiddenPathPolicy::IsExactHiddenTargetPath(uid, childPath)) {
+            classification = "Root";
+            reason = "matched_exact_tracked_path";
+        } else if (HiddenPathPolicy::IsAnyHiddenSubtreePath(uid, childPath)) {
+            classification = "Descendant";
+            reason = "matched_subtree_tracked_path";
+        } else {
+            reason = "rule_not_matched";
+        }
+    }
+
+    const int priority = testUid ? 4 : 3;
+    DebugLogPrint(
+        priority, "FUSE",
+        "pf_lookup_diag req=%p uid=%u hidden=%d err_in=%u session_se=%p session_gen=%llu "
+        "parent_ino=0x%llx root_ino=0x%llx tracked_parent_path=%s other_session=%s "
+        "tracked_subtree=%d name=%s child_path=%s classification=%s reason=%s",
+        req, static_cast<unsigned>(uid), hidden ? 1 : 0, error_in, token.se,
+        static_cast<unsigned long long>(token.generation),
+        static_cast<unsigned long long>(parent), static_cast<unsigned long long>(rootParent),
+        trackedParentPath ? DebugPreview(*trackedParentPath).c_str() : "(missing)",
+        DebugPreview(otherSessionInfo).c_str(), trackedSubtree ? 1 : 0,
+        name ? DebugPreview(name).c_str() : "(null)", childPathPreview.c_str(), classification,
+        reason);
+}
+
 bool IsHiddenLookupCacheTarget(uint32_t uid, uint64_t parent, const char* name) {
     if (name == nullptr) {
         return false;

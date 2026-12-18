@@ -6,14 +6,14 @@
 
     <!-- Only FuseHide itself may request a diagnostic refresh in MediaProvider. -->
     <permission
-        android:name="io.github.xiaotong6666.fusehide.permission.REFRESH_DEBUG_LOGGING"
+        android:name="${applicationId}.permission.REFRESH_DEBUG_LOGGING"
         android:protectionLevel="signature" />
-    <uses-permission android:name="io.github.xiaotong6666.fusehide.permission.REFRESH_DEBUG_LOGGING" />
+    <uses-permission android:name="${applicationId}.permission.REFRESH_DEBUG_LOGGING" />
 
     <permission
-        android:name="io.github.xiaotong6666.fusehide.permission.CONTROL_MEDIA_PROVIDER"
+        android:name="${applicationId}.permission.CONTROL_MEDIA_PROVIDER"
         android:protectionLevel="signature" />
-    <uses-permission android:name="io.github.xiaotong6666.fusehide.permission.CONTROL_MEDIA_PROVIDER" />
+    <uses-permission android:name="${applicationId}.permission.CONTROL_MEDIA_PROVIDER" />
 
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -71,7 +71,7 @@
             android:name="io.github.xiaotong6666.fusehide.config.HideConfigRequestReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="io.github.xiaotong6666.fusehide.REQUEST_HIDE_CONFIG" />
+                <action android:name="${applicationId}.REQUEST_HIDE_CONFIG" />
             </intent-filter>
         </receiver>
     </application>

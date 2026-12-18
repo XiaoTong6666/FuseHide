@@ -45,11 +45,11 @@ LsposedScope QueryLsposedScope(const char* sqliteLibrary, const char* database, 
         busyTimeout(db, 100);
         constexpr const char* kQueries[] = {
             "SELECT 1 FROM modules m JOIN scope s ON m.mid=s.mid "
-            "WHERE m.module_pkg_name='io.github.xiaotong6666.fusehide' AND m.enabled=1 "
+            "WHERE m.module_pkg_name='io.github.xiaotong6666.fusehide.aki' AND m.enabled=1 "
             "AND s.app_pkg_name='%s' AND s.user_id=%d LIMIT 1;",
             "SELECT 1 FROM modules_state ms JOIN scope s ON "
             "ms.module_pkg_name=s.module_pkg_name AND ms.user_id=s.user_id "
-            "WHERE ms.module_pkg_name='io.github.xiaotong6666.fusehide' AND ms.enabled=1 "
+            "WHERE ms.module_pkg_name='io.github.xiaotong6666.fusehide.aki' AND ms.enabled=1 "
             "AND s.app_pkg_name='%s' AND ms.user_id=%d LIMIT 1;",
         };
         const char* target = googleMediaProvider ? "com.google.android.providers.media.module"

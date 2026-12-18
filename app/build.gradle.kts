@@ -43,7 +43,7 @@ android {
     compileSdkMinor = 2
 
     defaultConfig {
-        applicationId = "io.github.xiaotong6666.fusehide"
+        applicationId = "io.github.xiaotong6666.fusehide.aki"
         minSdk = 31
         targetSdk = 37
         versionCode = gitCommitCount

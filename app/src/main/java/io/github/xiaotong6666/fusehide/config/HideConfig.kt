@@ -56,7 +56,7 @@ object HideConfigDefaults {
             hiddenPackages = HideConfigNativeBridge.getDefaultHiddenPackages().toList(),
             packageRules = listOf(
                 PackageHideRule(
-                    packageName = "io.github.xiaotong6666.fusehide",
+                    packageName = "io.github.xiaotong6666.fusehide.aki",
                     hiddenRootEntryNames = listOf("xinhao"),
                     hiddenRelativePaths = emptyList(),
                 ),

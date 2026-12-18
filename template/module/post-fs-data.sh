@@ -3,7 +3,7 @@
 MODDIR=${0%/*}
 DB=/data/adb/lspd/config/modules_config.db
 FLAG=$MODDIR/lsp_scope_enabled
-MODULE=io.github.xiaotong6666.fusehide
+MODULE=io.github.xiaotong6666.fusehide.aki
 TARGET_AOSP=com.android.providers.media.module
 TARGET_GOOGLE=com.google.android.providers.media.module
 

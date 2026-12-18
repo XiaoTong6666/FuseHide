@@ -123,11 +123,11 @@ inline constexpr std::string_view kHiddenRootEntryNames[] = {
 inline constexpr std::string_view kHiddenRelativePaths[] = {};
 inline constexpr std::string_view kHiddenPackages[] = {
     "com.eltavine.duckdetector",
-    "io.github.xiaotong6666.fusehide",
+    "io.github.xiaotong6666.fusehide.aki",
     "io.github.a13e300.fusefixer",
 };
 inline constexpr std::string_view kFuseHidePackageRulePackages[] = {
-    "io.github.xiaotong6666.fusehide",
+    "io.github.xiaotong6666.fusehide.aki",
     "com.eltavine.duckdetector",
 };
 inline constexpr std::string_view kFuseHidePackageRuleRootEntries0[] = {
@@ -787,6 +787,8 @@ void ScheduleHiddenEntryInvalidation(SessionToken token, bool configReload = fal
 void ScheduleHiddenInodeInvalidation(SessionToken token, uint64_t ino, bool configReload = false);
 std::string InodePath(uint64_t ino);
 bool IsHiddenLookupTarget(uint32_t uid, uint64_t parent, uint32_t error_in, const char* name);
+void LogPfLookupPostfilterDiag(fuse_req_t req, uint32_t uid, uint64_t parent, uint32_t error_in,
+                               const char* name, bool hidden);
 bool IsHiddenLookupCacheTarget(uint32_t uid, uint64_t parent, const char* name);
 
 enum class HiddenNamedTargetKind {
