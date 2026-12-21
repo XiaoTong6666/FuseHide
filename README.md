@@ -2,9 +2,9 @@
 
 - **Version:** `1.243`
 - **VersionCode:** `243`
-- **Commit:** [`f6a23c0`](https://github.com/XiaoTong6666/FuseHide/commit/f6a23c0a89389e8da7e70f3d75aa7a5026160c32)
-- **Build time:** `8m 09s`
-- **SHA256:** `371000dd0b9ad442b15717928b0a0f3e7e91466f881b1cf5cbefc245dca51eb6`
+- **Commit:** [`fecc1d8`](https://github.com/XiaoTong6666/FuseHide/commit/fecc1d8ce9800736eb629b68ef5728535cd9e0c6)
+- **Build time:** `6m 13s`
+- **SHA256:** `45633c9e96821dbfef604a64801eed44c82a8d424050de1ea58e37b348546342`
 
 ## Message
 
