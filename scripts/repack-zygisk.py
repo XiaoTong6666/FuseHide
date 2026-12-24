@@ -276,7 +276,14 @@ def validate_module_archive(archive_path: Path) -> None:
         )
 
 
-def zipalign_and_sign(unsigned_path: Path, final_path: Path, sdk_root: Optional[Path], signing: Optional[dict[str, str]]) -> None:
+def zipalign_and_sign(
+    unsigned_path: Path,
+    final_path: Path,
+    sdk_root: Optional[Path],
+    signing: Optional[dict[str, str]],
+    *,
+    use_zopfli: bool,
+) -> None:
     zipalign = find_android_tool("zipalign", sdk_root)
     if zipalign is None:
         raise FileNotFoundError("zipalign not found in PATH or Android SDK build-tools")
@@ -285,7 +292,8 @@ def zipalign_and_sign(unsigned_path: Path, final_path: Path, sdk_root: Optional[
     if aligned_path.exists():
         aligned_path.unlink()
 
-    run_cmd([str(zipalign), "-P", "16", "-f", "4", str(unsigned_path), str(aligned_path)], "zipalign failed")
+    flags = ["-z"] if use_zopfli else []
+    run_cmd([str(zipalign), *flags, "-P", "16", "-f", "4", str(unsigned_path), str(aligned_path)], "zipalign failed")
 
     try:
         if signing is None:
@@ -398,7 +406,7 @@ def main() -> int:
             commit_hash,
             args.build_type,
         )
-        zipalign_and_sign(unsigned_path, final_path, sdk_root, signing)
+        zipalign_and_sign(unsigned_path, final_path, sdk_root, signing, use_zopfli=args.build_type == "release")
         validate_module_archive(final_path)
         if args.in_place:
             shutil.copy2(final_path, apk_path)
