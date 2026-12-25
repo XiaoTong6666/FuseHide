@@ -387,10 +387,6 @@ extern "C" int WrappedReplyBuf(fuse_req_t req, const char* buf, size_t size) {
                                    ? requestFilterUid
                                    : (canBorrowFallbackUid ? fallbackHiddenUid : 0);
 
-    if (filterIno != 0 && !pendingContext.path.empty()) {
-        RememberTrackedPathForInode(filterIno, pendingContext.path, true);
-    }
-
     if (HiddenPathPolicy::IsTestHiddenUid(filterUid)) {
         DebugLogPrint(
             4, "FUSE",
@@ -689,6 +685,8 @@ extern "C" int WrappedReplyErr(fuse_req_t req, int err) {
         // before the kernel can issue a new lookup for the destination.
         auto& rename = *gActiveRenameTracking;
         rename.reconciled = true;
+        InvalidateTrackedRenameObservations(CurrentSessionToken(), rename.source,
+                                            rename.destination);
         bool reconciled = false;
         // Without a verified destruction callback, an old node* address may
         // still carry a stale path. Never promote it across a rename.

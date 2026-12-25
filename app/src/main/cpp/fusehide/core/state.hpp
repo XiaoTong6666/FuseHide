@@ -735,6 +735,8 @@ bool IsProtectedMountInvalidationPath(std::string_view logicalPath);
 void RememberRootParentInode(uint64_t ino, const char* reason);
 std::vector<SessionToken> SnapshotActiveSessions();
 std::vector<std::pair<uint64_t, std::string>> SnapshotTrackedPaths(SessionToken token);
+void InvalidateTrackedRenameObservations(SessionToken token, std::string_view source,
+                                         std::string_view destination);
 void ResetSessionRuleTracking(SessionToken token);
 void ForgetTrackedInode(SessionToken token, uint64_t ino, const char* reason);
 void ForgetTrackedPathSubtree(SessionToken token, std::string_view prefix, const char* reason);
@@ -817,9 +819,17 @@ std::optional<std::string> LookupVerifiedTrackedPathForInode(uint64_t ino);
 std::optional<uint64_t> LookupTrackedInodeForPath(std::string_view path);
 void RememberTrackedPathForInode(uint64_t ino, std::string_view path, bool authoritative = false);
 std::optional<std::string> LookupTrackedPathForInode(SessionToken token, uint64_t ino);
+namespace inode_tracking {
+struct PathObservation;
+}
+std::shared_ptr<const inode_tracking::PathObservation> BeginTrackedPathObservation(
+    SessionToken token, uint64_t ino);
 std::optional<uint64_t> LookupTrackedInodeForPath(SessionToken token, std::string_view path);
-void RememberTrackedPathForInode(SessionToken token, uint64_t ino, std::string_view path,
-                                 bool authoritative = false);
+// False means the request snapshot is stale or the session is gone. A valid
+// path may still be omitted from the bounded map when it is not policy-critical.
+bool RememberTrackedPathForInode(SessionToken token, uint64_t ino, std::string_view path,
+                                 bool authoritative = false,
+                                 const inode_tracking::PathObservation* observation = nullptr);
 void NoteHiddenSubtreePathForCache(uint32_t uid, std::string_view path);
 void RememberRecentHiddenParentPath(uint32_t uid, std::string_view path);
 std::optional<std::string> LookupRecentHiddenParentPath(uint32_t uid,

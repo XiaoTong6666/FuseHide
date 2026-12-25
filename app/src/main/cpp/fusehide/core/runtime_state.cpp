@@ -168,6 +168,7 @@ struct TransparentStringEqual {
 struct SessionTracking {
     std::mutex mutex;
     uint64_t pathEpoch = 0;
+    inode_tracking::PathObservations pathObservations;
     uint64_t rootIno = 0;
     std::string rootPath;
     bool rootRefreshNeeded = false;
@@ -202,6 +203,7 @@ size_t PruneRecentParentPaths(SessionTracking& state, std::string_view prefix) {
 // Requires SessionTracking::mutex. The path indexes and authoritative inode
 // set are owned by the caller's EraseInode/EraseSubtree operation.
 size_t RetireInodeStateLocked(SessionTracking& state, uint64_t ino) {
+    state.pathObservations.Retire(ino);
     const size_t removedMarks = state.hiddenSubtreeRules.erase(ino);
     state.renamedVerifiedInodes.erase(ino);
     if (auto pending = state.deferredEntries.find(ino); pending != state.deferredEntries.end()) {
@@ -1999,6 +2001,15 @@ std::optional<std::string> LookupTrackedPathForInode(SessionToken token, uint64_
     return it != state->inodeToPath.end() ? std::optional<std::string>(it->second) : std::nullopt;
 }
 
+std::shared_ptr<const inode_tracking::PathObservation> BeginTrackedPathObservation(
+    SessionToken token, uint64_t ino) {
+    const auto state = TrackingForToken(token);
+    if (!state || ino == 0)
+        return {};
+    std::lock_guard<std::mutex> lock(state->mutex);
+    return state->pathObservations.Begin(ino);
+}
+
 std::optional<std::string> LookupTrackedPathForInode(uint64_t ino) {
     return LookupTrackedPathForInode(CurrentSessionToken(), ino);
 }
@@ -2035,16 +2046,19 @@ std::optional<uint64_t> LookupTrackedInodeForPath(std::string_view path) {
     return LookupTrackedInodeForPath(CurrentSessionToken(), path);
 }
 
-void RememberTrackedPathForInode(SessionToken token, uint64_t ino, std::string_view path,
-                                 bool authoritative) {
+bool RememberTrackedPathForInode(SessionToken token, uint64_t ino, std::string_view path,
+                                 bool authoritative,
+                                 const inode_tracking::PathObservation* observation) {
     if (ino == 0 || path.empty())
-        return;
+        return false;
     const bool visibleRoot = IsVisibleStorageRootPath(path);
     const bool eligible =
         visibleRoot || (MayParticipateInHidePolicy(path) && IsProtectedTrackedPath(path));
+    const bool debug = DebugLoggingEnabled();
+    const bool policyParent = eligible && IsParentOfExactHiddenTargetPath(path);
     const auto state = TrackingForToken(token);
     if (!state)
-        return;
+        return false;
     bool refresh = false;
     std::unordered_set<std::string> deferredNames;
     bool deferredInode = false;
@@ -2052,8 +2066,43 @@ void RememberTrackedPathForInode(SessionToken token, uint64_t ino, std::string_v
     size_t prunedMarks = 0;
     size_t prunedRecent = 0;
     bool ignoredVisible = false;
+    bool limitHit = false;
+    size_t trackedCount = 0;
+    uint64_t pathEpoch = 0;
+    uint64_t collisionInode = 0;
     {
-        std::lock_guard<std::mutex> lock(state->mutex);
+        std::unique_lock<std::mutex> lock(state->mutex);
+        const bool alreadyTracked = state->inodeToPath.contains(ino);
+        limitHit =
+            eligible && !alreadyTracked && state->inodeToPath.size() >= kMaxTrackedPathEntries;
+        if (const auto collision = state->pathToInode.find(path);
+            collision != state->pathToInode.end() && collision->second != ino) {
+            collisionInode = collision->second;
+        }
+        const bool allowNew =
+            eligible && (alreadyTracked ||
+                         inode_tracking::CanTrackNewPath(state->inodeToPath.size(),
+                                                         kMaxTrackedPathEntries, policyParent));
+        const auto forgetMarks = [&](uint64_t oldIno) {
+            prunedMarks += RetireInodeStateLocked(*state, oldIno);
+        };
+        update = inode_tracking::ObserveIfCurrent(
+            observation, state->pathEpoch, state->inodeToPath, state->pathToInode,
+            state->authoritativePathInodes, ino, path, authoritative, allowNew, forgetMarks);
+        if (update.kind == inode_tracking::UpdateKind::StaleObservation) {
+            pathEpoch = state->pathEpoch;
+            trackedCount = state->inodeToPath.size();
+            lock.unlock();
+            if (debug) {
+                DebugLogPrint(5, "Runtime",
+                              "hide-diag inode_path_reject_stale se=%p session_gen=%llu "
+                              "current_epoch=%llu ino=0x%llx path=%s",
+                              token.se, static_cast<unsigned long long>(token.generation),
+                              static_cast<unsigned long long>(pathEpoch),
+                              static_cast<unsigned long long>(ino), DebugPreview(path).c_str());
+            }
+            return false;
+        }
         if (visibleRoot) {
             // Session creation supplies the FUSE source, but lookup(1, "0") supplies the
             // actual visible root inode/path. The observed lookup takes precedence.
@@ -2066,20 +2115,13 @@ void RememberTrackedPathForInode(SessionToken token, uint64_t ino, std::string_v
                               token.se, InodePath(state->rootIno).c_str(), InodePath(ino).c_str());
             }
         }
-        const bool alreadyTracked = state->inodeToPath.contains(ino);
-        const bool allowNew =
-            eligible && (alreadyTracked || state->inodeToPath.size() < kMaxTrackedPathEntries);
-        const auto forgetMarks = [&](uint64_t oldIno) {
-            prunedMarks += RetireInodeStateLocked(*state, oldIno);
-        };
-        update = inode_tracking::Observe(state->inodeToPath, state->pathToInode,
-                                         state->authoritativePathInodes, ino, path, authoritative,
-                                         allowNew, forgetMarks);
-        if (update.kind == inode_tracking::UpdateKind::Added ||
-            update.kind == inode_tracking::UpdateKind::Replaced)
-            ++state->pathEpoch;
-        if (update.kind == inode_tracking::UpdateKind::Replaced)
+        if (update.kind == inode_tracking::UpdateKind::Replaced) {
+            state->pathObservations.InvalidateSubtree(update.previousPath);
             prunedRecent = PruneRecentParentPaths(*state, update.previousPath);
+        }
+        if (collisionInode && (update.kind == inode_tracking::UpdateKind::Added ||
+                               update.kind == inode_tracking::UpdateKind::Replaced))
+            state->pathObservations.InvalidateSubtree(path);
         ignoredVisible = !eligible && !alreadyTracked;
         if (authoritative) {
             // Even an unchanged trusted path can refute an old policy mark left
@@ -2113,21 +2155,30 @@ void RememberTrackedPathForInode(SessionToken token, uint64_t ino, std::string_v
             }
             deferredInode = state->deferredInodes.erase(ino) != 0;
         }
+        trackedCount = state->inodeToPath.size();
+        pathEpoch = state->pathEpoch;
     }
-    if (DebugLoggingEnabled()) {
+    if (debug) {
         const bool noteworthy = update.kind == inode_tracking::UpdateKind::Replaced ||
                                 update.kind == inode_tracking::UpdateKind::ConflictingInference ||
                                 prunedMarks != 0 || prunedRecent != 0;
         static std::atomic<int> sampled{0};
-        if (noteworthy || (authoritative && ShouldDebugLogLimited(sampled, 96))) {
-            DebugLogPrint(noteworthy ? 5 : 4, "Runtime",
-                          "hide-diag inode_path ino=0x%llx source=%s action=%d old=%s new=%s "
-                          "pruned_marks=%zu pruned_recent=%zu evicted=%zu ignored_visible=%d",
-                          static_cast<unsigned long long>(ino),
-                          authoritative ? "authoritative" : "inferred",
-                          static_cast<int>(update.kind), DebugPreview(update.previousPath).c_str(),
-                          DebugPreview(path).c_str(), prunedMarks, prunedRecent, update.evicted,
-                          ignoredVisible ? 1 : 0);
+        if (noteworthy || policyParent || limitHit ||
+            (authoritative && ShouldDebugLogLimited(sampled, 96))) {
+            DebugLogPrint(
+                noteworthy ? 5 : 4, "Runtime",
+                "hide-diag inode_path se=%p session_gen=%llu path_epoch=%llu "
+                "ino=0x%llx source=%s action=%d old=%s new=%s "
+                "pruned_marks=%zu pruned_recent=%zu evicted=%zu ignored_visible=%d "
+                "tracked_count=%zu tracked_max=%zu inode_path_limit_hit=%d "
+                "protected_policy_parent=%d collision_ino=0x%llx",
+                token.se, static_cast<unsigned long long>(token.generation),
+                static_cast<unsigned long long>(pathEpoch), static_cast<unsigned long long>(ino),
+                authoritative ? "authoritative" : "inferred", static_cast<int>(update.kind),
+                DebugPreview(update.previousPath).c_str(), DebugPreview(path).c_str(), prunedMarks,
+                prunedRecent, update.evicted, ignoredVisible ? 1 : 0, trackedCount,
+                kMaxTrackedPathEntries, limitHit ? 1 : 0, policyParent ? 1 : 0,
+                static_cast<unsigned long long>(collisionInode));
         }
     }
     for (const auto& name : deferredNames) {
@@ -2141,6 +2192,7 @@ void RememberTrackedPathForInode(SessionToken token, uint64_t ino, std::string_v
                           std::chrono::milliseconds(50));
     if (refresh)
         ScheduleHiddenEntryInvalidation(token, true);
+    return true;
 }
 
 void RememberTrackedPathForInode(uint64_t ino, std::string_view path, bool authoritative) {
@@ -2162,25 +2214,24 @@ void ForgetTrackedInode(SessionToken token, uint64_t ino, const char* reason) {
             state->rootIno = 0;
             state->rootRefreshNeeded = true;
         }
-        if (const auto old = state->inodeToPath.find(ino); old != state->inodeToPath.end())
+        if (const auto old = state->inodeToPath.find(ino); old != state->inodeToPath.end()) {
             recent = PruneRecentParentPaths(*state, old->second);
+        }
         const auto forgetMarks = [&](uint64_t oldIno) {
             marked += RetireInodeStateLocked(*state, oldIno);
         };
         removed = inode_tracking::EraseInode(state->inodeToPath, state->pathToInode,
                                              state->authoritativePathInodes, ino, forgetMarks);
-        if (removed)
-            ++state->pathEpoch;
+        // Retirement also invalidates observations of nodes that were never
+        // admitted to the bounded map.
+        ++state->pathEpoch;
     }
-    if (DebugLoggingEnabled()) {
-        if (removed || marked || recent) {
-            static std::atomic<int> sampled{0};
-            if (marked || recent || ShouldDebugLogLimited(sampled, 96)) {
-                DebugLogPrint(4, "Runtime",
-                              "hide-diag forget ino=0x%llx reason=%s path=%zu marks=%zu recent=%zu",
-                              static_cast<unsigned long long>(ino), reason, removed, marked,
-                              recent);
-            }
+    if (DebugLoggingEnabled() && (removed || marked || recent)) {
+        static std::atomic<int> sampled{0};
+        if (marked || recent || ShouldDebugLogLimited(sampled, 96)) {
+            DebugLogPrint(4, "Runtime",
+                          "hide-diag forget ino=0x%llx reason=%s path=%zu marks=%zu recent=%zu",
+                          static_cast<unsigned long long>(ino), reason, removed, marked, recent);
         }
     }
 }
@@ -2197,6 +2248,7 @@ void ForgetTrackedPathSubtree(SessionToken token, std::string_view prefix, const
         const auto forgetMarks = [&](uint64_t oldIno) {
             marked += RetireInodeStateLocked(*state, oldIno);
         };
+        state->pathObservations.InvalidateSubtree(prefix);
         removed = inode_tracking::EraseSubtree(state->inodeToPath, state->pathToInode,
                                                state->authoritativePathInodes, prefix, forgetMarks);
         if (removed)
@@ -2205,10 +2257,10 @@ void ForgetTrackedPathSubtree(SessionToken token, std::string_view prefix, const
     }
     if (DebugLoggingEnabled()) {
         if (removed || marked || recent) {
-            DebugLogPrint(
-                4, "Runtime",
-                "hide-diag invalidate_paths reason=%s prefix=%s nodes=%zu marks=%zu recent=%zu",
-                reason, DebugPreview(prefix).c_str(), removed, marked, recent);
+            DebugLogPrint(4, "Runtime",
+                          "hide-diag invalidate_paths reason=%s prefix=%s nodes=%zu marks=%zu "
+                          "recent=%zu",
+                          reason, DebugPreview(prefix).c_str(), removed, marked, recent);
         }
     }
 }
@@ -2322,6 +2374,8 @@ bool ReconcileTrackedRename(SessionToken token, uint64_t sourceParent, std::stri
                 state->inodeToPath, state->pathToInode, state->authoritativePathInodes,
                 snapshot.source, snapshot.destination, retire, moved);
             if (!outcome.invalid) {
+                state->pathObservations.InvalidateSubtree(snapshot.source);
+                state->pathObservations.InvalidateSubtree(snapshot.destination);
                 retainedRecent = inode_tracking::RenameRecentParents(
                     state->recentParent, state->recentParentByPath, state->recentAnyParent,
                     state->recentAnyUid, snapshot.source, snapshot.destination,
@@ -2331,8 +2385,9 @@ bool ReconcileTrackedRename(SessionToken token, uint64_t sourceParent, std::stri
                                IsParentOfExactHiddenTargetPath(*it->second, path);
                     });
                 applied = true;
-                // Even if the source was untracked, a successful rename makes
-                // another in-flight snapshot of this session stale.
+                // Publish the new paths and invalidate older observations in
+                // the same transaction, including observations captured while
+                // the rename policy snapshot was being resolved.
                 ++state->pathEpoch;
             }
         }
@@ -2363,6 +2418,22 @@ std::vector<std::pair<uint64_t, std::string>> SnapshotTrackedPaths(SessionToken 
         return {};
     std::lock_guard<std::mutex> lock(state->mutex);
     return {state->inodeToPath.begin(), state->inodeToPath.end()};
+}
+
+void InvalidateTrackedRenameObservations(SessionToken token, std::string_view source,
+                                         std::string_view destination) {
+    const auto state = TrackingForToken(token);
+    if (!state)
+        return;
+    std::lock_guard<std::mutex> lock(state->mutex);
+    // Unresolved parent paths cannot identify the affected subtree. Only this
+    // fallback invalidates all in-flight observations; normal cache updates do not.
+    if (source.empty() || destination.empty()) {
+        state->pathObservations.InvalidateAll();
+    } else if (source != destination) {
+        state->pathObservations.InvalidateSubtree(source);
+        state->pathObservations.InvalidateSubtree(destination);
+    }
 }
 
 void ResetSessionRuleTracking(SessionToken token) {

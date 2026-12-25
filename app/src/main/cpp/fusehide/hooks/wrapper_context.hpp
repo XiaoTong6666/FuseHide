@@ -45,8 +45,11 @@ struct ActiveReaddirContext {
     uint64_t reqUnique = 0;
     uint32_t depth = 0;
     bool globalBacked = false;
+    SessionToken sessionToken;
+    std::shared_ptr<const inode_tracking::PathObservation> pathObservation;
     PendingReaddirContext pending;
     ReaddirDiagnostics diagnostics;
+    bool postfilterParentAttempted = false;
 };
 
 extern thread_local ActiveReaddirContext gActiveReaddirContext;
@@ -103,7 +106,7 @@ class ScopedFuseRequestSession final {
 bool SnapshotActiveReaddirContext(fuse_req_t req, PendingReaddirContext* out);
 ReaddirDiagnostics* ActiveReaddirDiagnostics(uint64_t reqUnique);
 void LogReaddirDiagnostics(const ActiveReaddirContext& context);
-void UpdateActiveReaddirPath(uint64_t reqUnique, std::string_view path);
+bool UpdateActiveReaddirPath(uint64_t reqUnique, std::string_view path);
 void CompletePendingReaddirContext(uint64_t reqUnique, uint32_t reqUid);
 
 std::string_view TrimTrailingSlashes(std::string_view path);

@@ -2,17 +2,27 @@
 // Licensed under the Apache License, Version 2.0
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace fusehide::inode_tracking {
 
-enum class UpdateKind { Ignored, Added, Confirmed, Replaced, ConflictingInference };
+enum class UpdateKind {
+    Ignored,
+    Added,
+    Confirmed,
+    Replaced,
+    ConflictingInference,
+    StaleObservation
+};
 
 struct UpdateResult {
     UpdateKind kind = UpdateKind::Ignored;
@@ -33,6 +43,76 @@ inline bool IsSameOrChild(std::string_view path, std::string_view prefix) {
            path.substr(0, prefix.size()) == prefix &&
            (path.size() == prefix.size() || path[prefix.size()] == '/');
 }
+
+inline bool CanTrackNewPath(size_t trackedCount, size_t trackedLimit, bool protectedPolicyParent) {
+    return trackedCount < trackedLimit || protectedPolicyParent;
+}
+
+// Owned by one readdir request. Access, including validation, requires the
+// session mutex. An unknown path can still be checked against subtree changes
+// once MediaProvider supplies BuildPath; ordinary cache inserts do not matter.
+struct PathObservation {
+    uint64_t ino;
+    bool retired = false;
+    std::vector<std::string> changedSubtrees;
+
+    bool IsCurrent(uint64_t target, std::string_view path) const {
+        return ino == target && !retired &&
+               std::none_of(changedSubtrees.begin(), changedSubtrees.end(),
+                            [&](const auto& prefix) { return IsSameOrChild(path, prefix); });
+    }
+};
+
+// Weak ownership keeps invalidation history only for in-flight requests, with
+// no inode tombstones to retain after node deletion or session teardown.
+class PathObservations {
+   public:
+    std::shared_ptr<const PathObservation> Begin(uint64_t ino) {
+        ForEach([](auto&) {});
+        auto observation = std::make_shared<PathObservation>(PathObservation{ino, false, {}});
+        active_.push_back(observation);
+        return observation;
+    }
+
+    void Retire(uint64_t ino) {
+        ForEach([&](auto& observation) {
+            if (observation.ino == ino)
+                observation.retired = true;
+        });
+    }
+
+    void InvalidateSubtree(std::string_view prefix) {
+        if (prefix.empty())
+            return;
+        ForEach([&](auto& observation) {
+            auto& paths = observation.changedSubtrees;
+            if (observation.retired ||
+                std::any_of(paths.begin(), paths.end(),
+                            [&](const auto& path) { return IsSameOrChild(prefix, path); }))
+                return;
+            std::erase_if(paths, [&](const auto& path) { return IsSameOrChild(path, prefix); });
+            paths.emplace_back(prefix);
+        });
+    }
+
+    void InvalidateAll() {
+        ForEach([](auto& observation) { observation.retired = true; });
+    }
+
+   private:
+    template <class Action>
+    void ForEach(Action&& action) {
+        std::erase_if(active_, [&](const auto& weak) {
+            const auto observation = weak.lock();
+            if (!observation)
+                return true;
+            action(*observation);
+            return false;
+        });
+    }
+
+    std::vector<std::weak_ptr<PathObservation>> active_;
+};
 
 // The byPath index contains exactly one (path, uid) pair for every perUid
 // entry. Path-order lookup avoids a full UID scan when one parent is retired.
@@ -329,6 +409,23 @@ UpdateResult Observe(Forward& forward, Reverse& reverse, std::unordered_set<uint
     reverse[std::string(path)] = ino;
     if (authoritative)
         trusted.insert(ino);
+    return result;
+}
+
+// Validation and publication share the session mutex. A rejected observation
+// stays invalid: retrying needs a new request and a new BuildPath snapshot.
+template <class Forward, class Reverse, class Forget>
+UpdateResult ObserveIfCurrent(const PathObservation* observation, uint64_t& currentEpoch,
+                              Forward& forward, Reverse& reverse,
+                              std::unordered_set<uint64_t>& trusted, uint64_t ino,
+                              std::string_view path, bool authoritative, bool allowNew,
+                              Forget&& onForget) {
+    if (observation && !observation->IsCurrent(ino, path))
+        return {.kind = UpdateKind::StaleObservation, .previousPath = {}, .evicted = 0};
+    UpdateResult result = Observe(forward, reverse, trusted, ino, path, authoritative, allowNew,
+                                  std::forward<Forget>(onForget));
+    if (result.kind == UpdateKind::Added || result.kind == UpdateKind::Replaced)
+        ++currentEpoch;
     return result;
 }
 

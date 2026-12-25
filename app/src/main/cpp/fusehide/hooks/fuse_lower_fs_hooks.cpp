@@ -31,6 +31,51 @@ bool ShouldHideLowerFsPath(std::string_view pathView) {
     return uid != 0 && IsHiddenPathClassification(ClassifyHiddenPath(uid, pathView));
 }
 
+void RememberReaddirPostfilterParent(std::string_view childPath) {
+    auto& context = gActiveReaddirContext;
+    if (!gInPfReaddirPostfilter || gPfReaddirIno == 0 || gCurrentReaddirReqUnique == 0 ||
+        context.depth == 0 || context.reqUnique != gCurrentReaddirReqUnique ||
+        context.pending.ino != gPfReaddirIno || context.postfilterParentAttempted) {
+        return;
+    }
+    childPath = TrimTrailingSlashes(childPath);
+    if (childPath.empty() || childPath.front() != '/') {
+        return;
+    }
+    const size_t slash = childPath.rfind('/');
+    const auto name = childPath.substr(slash + 1);
+    if (slash == 0 || name.empty() || name == "." || name == "..") {
+        return;
+    }
+
+    // AOSP supplies node->BuildPath() + "/" + child_name here. The FUSE-BPF
+    // postfilter can run without GetDirectoryEntries or a fresh parent lookup,
+    // so recover the request inode's path before even a hidden child returns ENOENT.
+    // Keep this observation in the request context: req.unique can repeat in
+    // another Session, and worker threads outlive both requests and Sessions.
+    const auto parentPath = childPath.substr(0, slash);
+    // BuildPath() was captured once for this postfilter. A failed publication
+    // cannot become valid for a later child in the same snapshot.
+    context.postfilterParentAttempted = true;
+    const int savedErrno = errno;
+    const bool accepted = UpdateActiveReaddirPath(gCurrentReaddirReqUnique, parentPath);
+    context.diagnostics.directoryPath.assign(parentPath);
+    if (DebugLoggingEnabled()) {
+        const SessionToken token = CurrentSessionToken();
+        const auto storedPath = LookupTrackedPathForInode(token, gPfReaddirIno);
+        DebugLogPrint(4, "FUSE",
+                      "remember parent from readdir stat req=%llu uid=%u se=%p session_gen=%llu "
+                      "ino=0x%llx path=%s accepted=%d stored=%d",
+                      static_cast<unsigned long long>(gCurrentReaddirReqUnique),
+                      static_cast<unsigned>(gPfReaddirUid), token.se,
+                      static_cast<unsigned long long>(token.generation),
+                      static_cast<unsigned long long>(gPfReaddirIno),
+                      DebugPreview(parentPath).c_str(), accepted ? 1 : 0,
+                      storedPath && *storedPath == parentPath ? 1 : 0);
+    }
+    errno = savedErrno;
+}
+
 }  // namespace
 
 // lstat is the path-based source of truth used by pf_getattr and by some enumeration paths. This is
@@ -110,6 +155,7 @@ extern "C" int WrappedLstat(const char* path, struct stat* st) {
 
 extern "C" int WrappedStat(const char* path, struct stat* st) {
     const std::string_view pathView = path != nullptr ? std::string_view(path) : std::string_view();
+    RememberReaddirPostfilterParent(pathView);
     if (gInPfReaddirPostfilter &&
         IsHiddenPathClassification(ClassifyHiddenPath(gPfReaddirUid, pathView))) {
         DebugLogPrint(4, "FUSE", "hide readdir stat uid=%u path=%s",

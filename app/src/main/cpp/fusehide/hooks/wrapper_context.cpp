@@ -144,25 +144,28 @@ bool SnapshotActiveReaddirContext(fuse_req_t req, PendingReaddirContext* out) {
     return true;
 }
 
-void UpdateActiveReaddirPath(uint64_t reqUnique, std::string_view path) {
+bool UpdateActiveReaddirPath(uint64_t reqUnique, std::string_view path) {
     if (reqUnique == 0 || gActiveReaddirContext.depth == 0 ||
         gActiveReaddirContext.reqUnique != reqUnique) {
-        return;
+        return false;
     }
 
     const uint64_t ino = gActiveReaddirContext.pending.ino;
-    if (ino != 0) {
-        RememberTrackedPathForInode(ino, path, true);
-        if (IsVisibleRootPath(path)) {
-            RememberVisibleRootParentInode(ino, "readdir_path");
-        }
+    if (ino == 0 || !gActiveReaddirContext.pathObservation ||
+        !RememberTrackedPathForInode(gActiveReaddirContext.sessionToken, ino, path, true,
+                                     gActiveReaddirContext.pathObservation.get())) {
+        return false;
+    }
+    if (IsVisibleRootPath(path)) {
+        RememberVisibleRootParentInode(ino, "readdir_path");
     }
 
     if (!gActiveReaddirContext.globalBacked) {
-        return;
+        return true;
     }
     gActiveReaddirContext.pending.path.assign(path.data(), path.size());
     SetPendingReaddirPath(reqUnique, gActiveReaddirContext.pending.path);
+    return true;
 }
 
 void CompletePendingReaddirContext(uint64_t reqUnique, uint32_t reqUid) {

@@ -61,6 +61,9 @@ class ScopedReaddirContext final {
             return;
         }
 
+        const SessionToken sessionToken = CurrentSessionToken();
+        const auto pathObservation = BeginTrackedPathObservation(sessionToken, ino);
+
         if (gActiveReaddirContext.depth != 0) {
             previousContext_ = gActiveReaddirContext;
         }
@@ -80,6 +83,8 @@ class ScopedReaddirContext final {
             .reqUnique = reqUnique_,
             .depth = 1,
             .globalBacked = globalBacked,
+            .sessionToken = sessionToken,
+            .pathObservation = pathObservation,
             .pending = PendingReaddirContext{uid, ino, {}},
             .diagnostics = ReaddirDiagnostics{.started = started,
                                               .operation = operation,
@@ -270,6 +275,48 @@ extern "C" void WrappedPfReaddirPostfilter(fuse_req_t req, uint64_t ino, uint32_
     gInPfReaddirPostfilter = false;
 }
 
+namespace {
+
+const char* HiddenNamedTargetKindName(HiddenNamedTargetKind kind) {
+    switch (kind) {
+        case HiddenNamedTargetKind::None:
+            return "none";
+        case HiddenNamedTargetKind::Root:
+            return "hidden_root";
+        case HiddenNamedTargetKind::Descendant:
+            return "hidden_descendant";
+    }
+    return "unknown";
+}
+
+void LogPfLookupPostfilterDiagnosis(fuse_req_t req, uint32_t uid, uint64_t parent, uint32_t errorIn,
+                                    const char* name, bool hidden,
+                                    HiddenNamedTargetKind classification,
+                                    const std::optional<std::string>& parentPath,
+                                    const char* reason) {
+    if (!DebugLoggingEnabled())
+        return;
+    const SessionToken token = CurrentSessionToken();
+    const auto& rule = BorrowHideRuleForUid(uid);
+    const bool trackedInodeMissing = !parentPath.has_value();
+    const bool parentPathMissing = parentPath.has_value() && parentPath->empty();
+    DebugLogPrint(4, "FUSE",
+                  "pf_lookup_diag req=%p req_unique=%llu uid=%u session=%p session_gen=%llu "
+                  "parent_ino=0x%llx tracked_parent_path=%s tracked_inode_missing=%d "
+                  "parent_path_missing=%d rule_present=%d classification=%s hidden=%d error_in=%u "
+                  "name=%s reason=%s",
+                  req, static_cast<unsigned long long>(req != nullptr ? req->unique : 0),
+                  static_cast<unsigned>(uid), token.se,
+                  static_cast<unsigned long long>(token.generation),
+                  static_cast<unsigned long long>(parent),
+                  parentPath ? DebugPreview(*parentPath).c_str() : "(missing)",
+                  trackedInodeMissing ? 1 : 0, parentPathMissing ? 1 : 0, rule != nullptr ? 1 : 0,
+                  HiddenNamedTargetKindName(classification), hidden ? 1 : 0, errorIn,
+                  name != nullptr ? DebugPreview(name).c_str() : "(null)", reason);
+}
+
+}  // namespace
+
 // pf_lookup_postfilter is the AOSP path-specific ENOENT gate that runs after lookup success but
 // before the positive entry reaches the kernel.
 // AOSP reference: jni/FuseDaemon.cpp#921
@@ -282,7 +329,23 @@ extern "C" void WrappedPfLookupPostfilter(fuse_req_t req, uint64_t parent, uint3
     DebugLogPrint(3, "FUSE", "pf_lookup_postfilter req=%p uid=%u parent=%s name=%s err_in=%u", req,
                   static_cast<unsigned>(uid), InodePath(parent).c_str(),
                   name ? DebugPreview(name).c_str() : "null", error_in);
-    if (IsHiddenLookupTarget(uid, parent, error_in, name)) {
+    const bool hidden = IsHiddenLookupTarget(uid, parent, error_in, name);
+    if (DebugLoggingEnabled()) {
+        const auto trackedParentPath = LookupTrackedPathForInode(parent);
+        const HiddenNamedTargetKind classification =
+            IsHiddenLookupCacheTarget(uid, parent, name)
+                ? HiddenNamedTargetKind::Root
+                : ClassifyHiddenNamedTarget(uid, parent, name);
+        const char* reason = hidden                       ? "hidden_target"
+                             : name == nullptr            ? "name_missing"
+                             : !BorrowHideRuleForUid(uid) ? "rule_not_matched"
+                             : !trackedParentPath         ? "tracked_inode_missing"
+                             : trackedParentPath->empty() ? "parent_path_missing"
+                                                          : "rule_not_matched";
+        LogPfLookupPostfilterDiagnosis(req, uid, parent, error_in, name, hidden, classification,
+                                       trackedParentPath, reason);
+    }
+    if (hidden) {
         DebugLogPrint(4, "FUSE", "pf_lookup_postfilter hide uid=%u parent=%s name=%s",
                       static_cast<unsigned>(uid), InodePath(parent).c_str(), name);
         RuntimeState::ScheduleHiddenEntryInvalidation();
