@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from typing import Optional
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 
 APK_SIGNATURE_FILES = (
@@ -258,6 +258,10 @@ def package_module(
 def validate_module_archive(archive_path: Path) -> None:
     with ZipFile(archive_path, "r") as archive:
         names = set(archive.namelist())
+        fusehide_libs = [
+            entry for entry in archive.infolist()
+            if entry.filename.startswith("lib/") and entry.filename.endswith("/libfusehide.so")
+        ]
 
     missing = sorted(template_entry_names() - names)
     if "classes.dex" not in names:
@@ -266,13 +270,16 @@ def validate_module_archive(archive_path: Path) -> None:
         name.startswith("lib/") and name.endswith("/libzygisk.so") for name in names
     ):
         missing.append("lib/<abi>/libzygisk.so")
-    if not any(
-        name.startswith("lib/") and name.endswith("/libfusehide.so") for name in names
-    ):
+    if not fusehide_libs:
         missing.append("lib/<abi>/libfusehide.so")
     if missing:
         raise RuntimeError(
             f"Module archive is incomplete: {archive_path}\nMissing: {', '.join(missing)}"
+        )
+    compressed = [entry.filename for entry in fusehide_libs if entry.compress_type != ZIP_STORED]
+    if compressed:
+        raise RuntimeError(
+            f"LSPosed requires uncompressed native libraries in {archive_path}: {', '.join(compressed)}"
         )
 
 

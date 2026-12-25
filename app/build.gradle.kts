@@ -124,6 +124,7 @@ android {
     packaging {
         jniLibs {
             excludes += "**/libdobby.so"
+            // LSPosed loads libfusehide.so directly from the APK and skips compressed entries.
             useLegacyPackaging = false
         }
     }
@@ -131,7 +132,6 @@ android {
 
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
-        variant.packaging.jniLibs.useLegacyPackaging.set(true)
         variant.packaging.dex.useLegacyPackaging.set(true)
     }
     onVariants(selector().withBuildType("debug")) { variant ->
