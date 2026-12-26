@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <string_view>
 
@@ -14,7 +15,10 @@ enum class SessionNewAbi {
 };
 
 inline constexpr std::string_view kSessionNewFourArgSymbol = "fuse_session_new";
-inline constexpr std::string_view kSessionNewFiveArgSymbol = "_fuse_session_new_317";
+inline constexpr std::array<std::string_view, 2> kSessionNewFiveArgSymbols = {
+    "_fuse_session_new_317",
+    "fuse_session_new_versioned",
+};
 
 // Select from the importer's actual ELF relocation slots, not its CPU architecture
 // or the presence of an unused symbol in .dynsym. Ambiguous or missing imports

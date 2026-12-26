@@ -197,7 +197,16 @@ void InstallSessionNewImport(const RuntimeDynamicInfo& dyn, uintptr_t moduleBase
                    : std::vector<uintptr_t>{};
     };
     const auto four = relocationSlots(kSessionNewFourArgSymbol);
-    const auto five = relocationSlots(kSessionNewFiveArgSymbol);
+    std::vector<uintptr_t> five;
+    std::string_view fiveSymbol;
+    for (const auto symbol : kSessionNewFiveArgSymbols) {
+        const auto slots = relocationSlots(symbol);
+        if (!slots.empty()) {
+            if (fiveSymbol.empty() && slots.size() == 1)
+                fiveSymbol = symbol;
+            five.insert(five.end(), slots.begin(), slots.end());
+        }
+    }
     const SessionNewAbi abi = ResolveSessionNewAbi(four.size(), five.size());
     if (abi == SessionNewAbi::Unsupported) {
         FH_LOG(ANDROID_LOG_ERROR, "Hook",
@@ -211,12 +220,15 @@ void InstallSessionNewImport(const RuntimeDynamicInfo& dyn, uintptr_t moduleBase
                                     &gOriginalFuseSessionNewFour.rawStorage(),
                                     "fuse_session_new (4 args)");
     } else {
-        PatchRuntimeRelocationSlots(dyn, moduleBase, getpagesize(), kSessionNewFiveArgSymbol, {},
+        PatchRuntimeRelocationSlots(dyn, moduleBase, getpagesize(), fiveSymbol, {},
                                     reinterpret_cast<void*>(+WrappedFuseSessionNewFive),
                                     &gOriginalFuseSessionNewFive.rawStorage(),
-                                    "_fuse_session_new_317 (5 args)");
+                                    "fuse_session_new_versioned (5 args)");
     }
-    FH_LOG(ANDROID_LOG_INFO, "Hook", "Session-new import ABI=%d installed=%d",
+    const std::string_view selectedSymbol =
+        abi == SessionNewAbi::FourArgs ? kSessionNewFourArgSymbol : fiveSymbol;
+    FH_LOG(ANDROID_LOG_INFO, "Hook", "Session-new import symbol=%.*s ABI=%d installed=%d",
+           static_cast<int>(selectedSymbol.size()), selectedSymbol.data(),
            abi == SessionNewAbi::FourArgs ? 4 : 5,
            (abi == SessionNewAbi::FourArgs ? gOriginalFuseSessionNewFour.get() != nullptr
                                            : gOriginalFuseSessionNewFive.get() != nullptr)
