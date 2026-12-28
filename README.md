@@ -1,17 +1,18 @@
-# FuseHide 1.249
+# FuseHide 1.250
 
-- **Version:** `1.249`
-- **VersionCode:** `249`
-- **Commit:** [`ed525fd`](https://github.com/XiaoTong6666/FuseHide/commit/ed525fd91dd5e5e9306b6df4112af83568d64e24)
-- **Build time:** `5m 13s`
-- **SHA256:** `00336676f32d6e58c330bffbfa3c0a8b78139b1d4402ae0d8e153aae5d9a98a7`
+- **Version:** `1.250`
+- **VersionCode:** `250`
+- **Commit:** [`ebe569a`](https://github.com/XiaoTong6666/FuseHide/commit/ebe569a0d3bb926b560a6985f2a4c1c54413e467)
+- **Build time:** `4m 59s`
+- **SHA256:** `52900db6c89c4fbc41014ddf97db076a128bb3eac73ad82701f6b32d2aad8092`
 
 ## Message
 
 ```text
-fix(hooks): support versioned FUSE session imports, Meow
+fix(hooks): rebind ELF context pointers after move, Meow
 
-之前只识别 `_fuse_session_new_317`，遇到 AVD 的 `fuse_session_new_versioned` 就无法安装 Session hook 喵
-现在按实际 ELF relocation 汇总两个五参数入口，只有唯一匹配时才安装对应 wrapper，并在日志中注明选中的符号喵
+之前 FileElfContext 被移动进返回的 optional 时，ElfInfo 仍指向已销毁的局部成员，后续文件型 hook 安装会解引用悬空指针喵
+
+现在移动构造会把两个成员指针重新绑定到新对象，保证 ELF 解析上下文在返回后仍然有效喵
 
 ```
