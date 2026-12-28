@@ -77,6 +77,16 @@ struct FileElfContext {
     MappedFile mapped;
     DynamicInfo dynInfo;
     ElfInfo elfInfo;
+
+    FileElfContext() = default;
+    FileElfContext(FileElfContext&& other) noexcept
+        : mapped(std::move(other.mapped)),
+          dynInfo(std::move(other.dynInfo)),
+          elfInfo(other.elfInfo) {
+        // Rebind self-pointers when the context moves into the returned optional.
+        elfInfo.mapped = &mapped;
+        elfInfo.dynInfo = &dynInfo;
+    }
 };
 
 // Shared installer state is defined in one .cpp; never duplicate backups.
